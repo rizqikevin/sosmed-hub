@@ -1,0 +1,39 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {createApp}=require('../server');
+const {origin,owner,fakeGoogle,callback,session}=require('./google-helper');
+async function setup(t,profile) {
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'hub-auth-'));
+  const app=createApp({dataDir:dir,env:{GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test'},googleFetch:fakeGoogle(profile)});
+  await new Promise(r=>app.server.listen(0,'127.0.0.1',r));
+  t.after(async()=>{await app.stop(); fs.rmSync(dir,{recursive:true,force:true})});
+  return 'http://127.0.0.1:'+app.server.address().port;
+}
+test('Anonymous and forged sessions cannot access internal routes',async t=>{
+  const base=await setup(t);
+  for(const path of ['health','bootstrap','channels','posts','export','media/test/file','importer/scan','public/media/invalid','unknown']) {
+    const r=await fetch(base+'/api/'+path,{headers:{cookie:'__Host-sh-session=bogus'}});
+    assert.equal(r.status,401,path);
+  }
+  assert.equal((await fetch(base+'/api/demo/load',{method:'POST'})).status,401);
+  assert.equal((await callback(base,false)).status,400);
+});
+test('Wrong email, unverified and missing verification are denied',async t=>{
+  for (const profile of [{...owner,email:'other@gmail.com'},{...owner,email_verified:false},{...owner,email_verified:undefined}]) {
+    const res=await callback(await setup(t,profile));
+    assert.equal(res.status,403);
+    assert.ok(!res.headers.get('set-cookie').includes('__Host-sh-session'));
+  }
+});
+test('Owner session, origin guard and logout revocation',async t=>{
+  const base=await setup(t);
+  const cookie=await session(base);
+  const read=()=>fetch(base+'/api/bootstrap',{headers:{cookie}});
+  assert.equal((await read()).status,200);
+  for(const source of ['https://other.example','null','']) {
+    assert.equal((await fetch(base+'/api/demo/load',{method:'POST',headers:{cookie,origin:source}})).status,403);
+  }
+  assert.equal((await fetch(base+'/auth/logout',{method:'POST',redirect:'manual',headers:{cookie,origin}})).status,303);
+  assert.equal((await read()).status,401);
+});

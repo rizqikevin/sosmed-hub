@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+n8n/.env
+n8n/.env.*
+!n8n/.env.example
+n8n/data/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store
+tests/screenshots/

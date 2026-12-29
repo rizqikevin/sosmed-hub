@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SosmedHub — Studio Jadwal Media Sosial</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar" aria-label="Navigasi utama">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+            <path d="M8 2v4M16 2v4M3 10h18"></path>
+            <circle cx="9" cy="15" r="1.5" fill="currentColor" stroke="none"></circle>
+            <circle cx="15" cy="15" r="1.5" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">SosmedHub</div>
+          <div class="brand-sub" id="tz-badge">WIB (UTC+7)</div>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-block compose-cta" id="btn-new-post">
+        <span class="btn-icon" id="icon-plus"></span>
+        <span>Buat Postingan</span>
+      </button>
+
+      <nav class="nav-list" id="main-nav">
+        <button type="button" class="nav-item active" data-view="calendar" aria-current="page">
+          <span class="nav-icon" data-icon="calendar"></span>
+          <span>Kalender</span>
+        </button>
+        <button type="button" class="nav-item" data-view="queue">
+          <span class="nav-icon" data-icon="layers"></span>
+          <span>Antrean &amp; Draft</span>
+          <span class="nav-count" id="nav-count-queue">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="media">
+          <span class="nav-icon" data-icon="image"></span>
+          <span>Pustaka Media</span>
+          <span class="nav-count" id="nav-count-media">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="channels">
+          <span class="nav-icon" data-icon="radio"></span>
+          <span>Akun &amp; Integrasi</span>
+        </button>
+        <button type="button" class="nav-item" data-view="analytics">
+          <span class="nav-icon" data-icon="activity"></span>
+          <span>Aktivitas &amp; Metrik</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-channels">
+        <div class="sidebar-section-head">
+          <span>Channel Aktif</span>
+          <button type="button" class="link-quiet" id="btn-sidebar-add-channel">+ Tambah</button>
+        </div>
+        <div id="sidebar-channel-list" class="channel-mini-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="mode-indicator" id="mode-indicator" title="Status pengiriman API global">
+          <span class="mode-dot"></span>
+          <span id="mode-label">Simulasi Aman</span>
+        </div>
+        <div class="footer-actions">
+          <button type="button" class="btn-icon-ghost" id="btn-export-csv" title="Ekspor jadwal ke CSV" aria-label="Ekspor CSV">CSV</button>
+          <button type="button" class="btn-icon-ghost" id="btn-export-json" title="Backup workspace ke JSON" aria-label="Backup JSON">JSON</button>
+          <label class="btn-icon-ghost" title="Impor backup JSON" aria-label="Impor backup JSON">
+            Impor
+            <input type="file" id="input-import-json" accept="application/json,.json" hidden />
+          </label>
+          <button type="button" class="btn-icon-ghost" id="btn-theme-toggle" title="Ganti tema terang/gelap" aria-label="Ganti tema">
+            <span id="icon-theme"></span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content" id="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="page-title" id="page-title">Kalender Konten</h1>
+          <p class="page-subtitle" id="page-subtitle">Jadwal lintas platform dalam zona waktu WIB</p>
+        </div>
+        <div class="topbar-right">
+          <form method="post" action="/auth/logout"><button class="btn btn-quiet" type="submit">Keluar</button></form>
+          <button type="button" class="btn btn-quiet" id="btn-open-importer">
+            <span class="btn-icon" data-icon="folder"></span>
+            <span class="hide-sm">Impor Siap Upload</span>
+          </button>
+          <button type="button" class="btn btn-quiet" id="btn-run-tick" title="Proses antrean jadwal yang sudah jatuh tempo sekarang">
+            <span class="btn-icon" data-icon="play"></span>
+            <span class="hide-sm">Jalankan Antrean</span>
+          </button>
+          <button type="button" class="btn btn-primary show-sm-inline" id="btn-new-post-mobile">
+            + Post
+          </button>
+        </div>
+      </header>
+
+      <!-- Demo notice bar (shown only when is_demo posts exist) -->
+      <div class="demo-banner" id="demo-banner" hidden>
+        <span id="demo-banner-text">Sedang menampilkan contoh draft berlabel [CONTOH] untuk pratinjau alur.</span>
+        <button type="button" class="btn btn-sm btn-quiet" id="btn-clear-demo">Hapus semua [CONTOH]</button>
+      </div>
+
+      <!-- Views Container -->
+      <section id="view-calendar" class="view active" aria-label="Kalender Konten"></section>
+      <section id="view-queue" class="view" aria-label="Antrean dan Draft" hidden></section>
+      <section id="view-media" class="view" aria-label="Pustaka Media" hidden></section>
+      <section id="view-channels" class="view" aria-label="Akun dan Integrasi" hidden></section>
+      <section id="view-analytics" class="view" aria-label="Aktivitas dan Metrik" hidden></section>
+    </main>
+  </div>
+
+  <!-- Composer Drawer / Modal -->
+  <div class="modal-backdrop" id="composer-modal" role="dialog" aria-modal="true" aria-labelledby="composer-heading" hidden>
+    <div class="modal-sheet composer-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="composer-heading">Buat Postingan Baru</h2>
+          <p class="modal-sub">Tulis sekali, sesuaikan per platform, lihat pratinjau langsung.</p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-composer" aria-label="Tutup editor">&times;</button>
+      </div>
+
+      <div class="composer-grid">
+        <div class="composer-editor">
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">Target Akun</span>
+              <button type="button" class="link-quiet" id="btn-select-all-channels">Pilih semua</button>
+            </div>
+            <div class="channel-picker" id="composer-channels"></div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="composer-title">Judul Internal / YouTube</label>
+              <input type="text" id="composer-title" class="input" placeholder="Misal: Cara Kerja Kartu RFID" maxlength="180" />
+            </div>
+            <div class="field field-sm">
+              <label class="field-label" for="composer-pillar">Pilar Konten</label>
+              <select id="composer-pillar" class="input">
+                <option value="Edukasi Teknologi">Edukasi Teknologi</option>
+                <option value="Tips Praktis">Tips Praktis</option>
+                <option value="Promosi Unit">Promosi Unit</option>
+                <option value="Behind the Scenes">Behind the Scenes</option>
+                <option value="Storytelling">Storytelling</option>
+                <option value="Umum">Umum</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="override-bar" id="composer-override-tabs" role="tablist" aria-label="Editor caption global atau per platform"></div>
+
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="composer-caption" id="composer-caption-label">Caption Global</label>
+              <div class="counter-strip" id="composer-counters"></div>
+            </div>
+            <textarea id="composer-caption" class="textarea" rows="6" placeholder="Tulis hook kuat di baris pertama, poin ringkas, CTA, dan hashtag relevan..."></textarea>
+            <div class="override-hint" id="composer-override-hint" hidden>
+              Sedang mengedit versi khusus channel ini. Kosongkan untuk kembali memakai Caption Global.
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="composer-first-comment">Komentar Pertama / Auto-Plug (Opsional)</label>
+            <input type="text" id="composer-first-comment" class="input" placeholder="Pertanyaan pemantik diskusi atau tautan..." />
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">Media Terlampir</span>
+              <div class="inline-actions">
+                <label class="link-quiet" style="cursor:pointer;">
+                  + Upload File
+                  <input type="file" id="composer-file-input" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime" multiple hidden />
+                </label>
+                <button type="button" class="link-quiet" id="btn-composer-pick-media">Dari Pustaka</button>
+              </div>
+            </div>
+            <div class="attached-media" id="composer-media-strip"></div>
+          </div>
+
+          <div class="validation-panel" id="composer-validation" aria-live="polite" hidden></div>
+
+          <div class="schedule-row">
+            <div class="field">
+              <label class="field-label" for="composer-schedule-dt">Waktu Jadwal (<span id="composer-tz-inline">WIB</span>)</label>
+              <input type="datetime-local" id="composer-schedule-dt" class="input mono" />
+            </div>
+            <button type="button" class="btn btn-quiet align-end" id="btn-preview-next-slot" title="Ambil slot kosong berikutnya sesuai aturan channel pertama">
+              Isi Slot Kosong
+            </button>
+          </div>
+        </div>
+
+        <aside class="composer-preview-col" aria-label="Pratinjau platform">
+          <div class="preview-head">
+            <span class="field-label">Pratinjau</span>
+            <div class="preview-tabs" id="preview-tabs"></div>
+          </div>
+          <div id="composer-preview-stage" class="preview-stage"></div>
+          <p class="preview-note">
+            Pratinjau bersifat simulasi tata letak. Pemotongan teks dan posisi tombol mengikuti aplikasi resmi masing-masing platform.
+          </p>
+        </aside>
+      </div>
+
+      <div class="modal-footer">
+        <div class="footer-left">
+          <button type="button" class="btn btn-danger-quiet" id="btn-composer-delete" hidden>Hapus Post</button>
+          <button type="button" class="btn btn-quiet" id="btn-composer-duplicate" hidden>Duplikat</button>
+        </div>
+        <div class="footer-right">
+          <button type="button" class="btn btn-quiet" id="btn-save-draft">Simpan Draft</button>
+          <button type="button" class="btn btn-quiet" id="btn-save-next-slot">Masuk Antrean</button>
+          <button type="button" class="btn btn-quiet" id="btn-publish-now">Terbitkan (Dry-Run)</button>
+          <button type="button" class="btn btn-primary" id="btn-save-schedule">Jadwalkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Importer Modal -->
+  <div class="modal-backdrop" id="importer-modal" role="dialog" aria-modal="true" aria-labelledby="importer-heading" hidden>
+    <div class="modal-sheet modal-md">
+      <div class="modal-header">
+        <div>
+          <h2 id="importer-heading">Impor Paket "Siap Upload"</h2>
+          <p class="modal-sub">Membaca folder lokal secara aman (read-only) untuk memuat Caption.txt dan media ke draft.</p>
+        </div>
+        <button type="button" class="btn-close" data-close-modal="importer-modal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" id="importer-body"></div>
+    </div>
+  </div>
+
+  <!-- Media Picker Modal -->
+  <div class="modal-backdrop" id="media-picker-modal" role="dialog" aria-modal="true" aria-labelledby="picker-heading" hidden>
+    <div class="modal-sheet modal-md">
+      <div class="modal-header">
+        <h2 id="picker-heading">Pilih dari Pustaka Media</h2>
+        <button type="button" class="btn-close" data-close-modal="media-picker-modal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" id="media-picker-body"></div>
+    </div>
+  </div>
+
+  <!-- Channel Edit Modal -->
+  <div class="modal-backdrop" id="channel-modal" role="dialog" aria-modal="true" aria-labelledby="channel-modal-heading" hidden>
+    <div class="modal-sheet modal-md">
+      <div class="modal-header">
+        <h2 id="channel-modal-heading">Pengaturan Channel</h2>
+        <button type="button" class="btn-close" data-close-modal="channel-modal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" id="channel-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Metrics Modal -->
+  <div class="modal-backdrop" id="metrics-modal" role="dialog" aria-modal="true" aria-labelledby="metrics-modal-heading" hidden>
+    <div class="modal-sheet modal-sm">
+      <div class="modal-header">
+        <h2 id="metrics-modal-heading">Catat Metrik Aktual</h2>
+        <button type="button" class="btn-close" data-close-modal="metrics-modal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" id="metrics-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Region -->
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/icons.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

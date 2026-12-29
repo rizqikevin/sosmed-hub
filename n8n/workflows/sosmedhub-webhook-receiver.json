@@ -1,0 +1,230 @@
+{
+  "name": "SosmedHub Webhook Receiver",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sosmedhub",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "wh-sosmedhub",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "sosmedhub-post-publish"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst headers = Object.fromEntries(\n  Object.entries(item.json.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v ?? '')])\n);\nconst secret = String($env.SOSMEDHUB_WEBHOOK_SECRET || '').trim();\nif (!secret) {\n  return [{ json: { authorized: false, statusCode: 401, ok: false, error: 'SOSMEDHUB_WEBHOOK_SECRET belum diatur di n8n/.env' } }];\n}\n\nlet rawText = '';\nif (item.binary && item.binary.data) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n  rawText = buf.toString('utf8');\n} else if (typeof item.json.body === 'string') {\n  rawText = item.json.body;\n} else {\n  rawText = JSON.stringify(item.json.body || {});\n}\n\nconst sigHeader = headers['x-sosmedhub-signature'] || '';\nconst m = sigHeader.match(/^sha256=([a-f0-9]{64})$/i);\nif (!m) {\n  return [{ json: { authorized: false, statusCode: 401, ok: false, error: 'Header X-SosmedHub-Signature hilang atau tidak valid' } }];\n}\nconst expectedHex = crypto.createHmac('sha256', secret).update(rawText).digest('hex');\nconst a = Buffer.from(expectedHex, 'hex');\nconst b = Buffer.from(m[1].toLowerCase(), 'hex');\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  return [{ json: { authorized: false, statusCode: 401, ok: false, error: 'Signature HMAC tidak cocok' } }];\n}\n\nconst eventName = headers['x-sosmedhub-event'] || '';\nif (eventName !== 'post.publish') {\n  return [{ json: { authorized: false, statusCode: 400, ok: false, error: `Event tidak didukung: ${eventName}` } }];\n}\n\nlet payload;\ntry {\n  payload = typeof item.json.body === 'object' && item.json.body !== null ? item.json.body : JSON.parse(rawText);\n} catch {\n  return [{ json: { authorized: false, statusCode: 400, ok: false, error: 'Body JSON tidak valid' } }];\n}\n\nconst idempotencyKey = String(payload.idempotencyKey || headers['x-sosmedhub-idempotency'] || '');\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nif (idempotencyKey && store.seen[idempotencyKey]) {\n  return [{ json: { authorized: true, duplicated: true, ok: true, statusCode: 200, idempotencyKey, platform: payload.platform || '', externalId: store.seen[idempotencyKey], message: 'Duplicate request diabaikan (idempotent).' } }];\n}\n\nconst media = Array.isArray(payload.media) ? payload.media : [];\nconst mediaUrls = Array.isArray(payload.mediaUrls) ? payload.mediaUrls : [];\nconst videoItem = media.find((x) => x.kind === 'video' && x.url) || null;\nconst imageItem = media.find((x) => x.kind === 'image' && x.url) || null;\nconst primary = videoItem || imageItem || null;\n\nreturn [{\n  json: {\n    authorized: true,\n    duplicated: false,\n    idempotencyKey,\n    platform: String(payload.platform || '').toLowerCase(),\n    accountExternalId: String(payload.accountExternalId || ''),\n    title: String(payload.title || ''),\n    caption: String(payload.caption || ''),\n    firstComment: String(payload.firstComment || ''),\n    media,\n    mediaUrls,\n    localMediaUrls: Array.isArray(payload.localMediaUrls) ? payload.localMediaUrls : [],\n    primaryMediaUrl: primary ? primary.url : (mediaUrls[0] || ''),\n    primaryMediaKind: primary ? primary.kind : '',\n    coverImageUrl: videoItem && imageItem ? imageItem.url : '',\n    targetId: payload.targetId || '',\n    postId: payload.postId || ''\n  }\n}];"
+      },
+      "id": "verify-hmac",
+      "name": "Verify HMAC & Idempotency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "auth-check",
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-auth",
+      "name": "Auth OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "dup-check",
+              "leftValue": "={{ $json.duplicated }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-dup",
+      "name": "Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": false, "typeValidation": "strict" },
+                "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "instagram", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "instagram"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": false, "typeValidation": "strict" },
+                "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "facebook", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "facebook"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": false, "typeValidation": "strict" },
+                "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "tiktok", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "tiktok"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": false, "typeValidation": "strict" },
+                "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "youtube", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "youtube"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "switch-platform",
+      "name": "Route by Platform",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1180, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst ver = $env.META_GRAPH_VERSION || 'v27.0';\nconst igId = d.accountExternalId || $env.IG_USER_ID || '';\nconst token = $env.IG_ACCESS_TOKEN || '';\nif (!igId || !token) {\n  return [{ json: { ok: false, statusCode: 400, platform: 'instagram', idempotencyKey: d.idempotencyKey, error: 'IG_USER_ID atau IG_ACCESS_TOKEN belum diisi di n8n/.env' } }];\n}\nif (!d.primaryMediaUrl || !d.primaryMediaUrl.startsWith('https://')) {\n  return [{ json: { ok: false, statusCode: 400, platform: 'instagram', idempotencyKey: d.idempotencyKey, error: 'Instagram membutuhkan primaryMediaUrl HTTPS publik (set PUBLIC_BASE_URL di SosmedHub .env).' } }];\n}\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst isReel = d.primaryMediaKind === 'video';\nconst createBody = { caption: d.caption, access_token: token };\nif (isReel) {\n  createBody.media_type = 'REELS';\n  createBody.video_url = d.primaryMediaUrl;\n  createBody.share_to_feed = 'true';\n  if (d.coverImageUrl && d.coverImageUrl.startsWith('https://')) createBody.cover_url = d.coverImageUrl;\n} else {\n  createBody.image_url = d.primaryMediaUrl;\n}\ntry {\n  const created = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `https://graph.facebook.com/${ver}/${encodeURIComponent(igId)}/media`,\n    body: new URLSearchParams(createBody).toString(),\n    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n    json: true\n  });\n  if (!created.id) throw new Error('Container ID IG kosong');\n  if (isReel) {\n    let done = false;\n    for (let i = 0; i < 24; i++) {\n      const st = await this.helpers.httpRequest({\n        method: 'GET',\n        url: `https://graph.facebook.com/${ver}/${encodeURIComponent(created.id)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`,\n        json: true\n      });\n      const code = String(st.status_code || st.status || '').toUpperCase();\n      if (code === 'FINISHED' || code === 'PUBLISHED') { done = true; break; }\n      if (code === 'ERROR' || code === 'EXPIRED') throw new Error(`Container IG gagal: ${code}`);\n      await sleep(5000);\n    }\n    if (!done) throw new Error('Timeout menunggu pemrosesan IG Reels');\n  }\n  const pub = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `https://graph.facebook.com/${ver}/${encodeURIComponent(igId)}/media_publish`,\n    body: new URLSearchParams({ creation_id: created.id, access_token: token }).toString(),\n    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n    json: true\n  });\n  return [{ json: { ok: true, statusCode: 200, platform: 'instagram', idempotencyKey: d.idempotencyKey, externalId: String(pub.id || ''), mediaKind: isReel ? 'reels' : 'image' } }];\n} catch (err) {\n  const msg = String(err.message || err).split(token).join('[REDACTED]').slice(0, 300);\n  return [{ json: { ok: false, statusCode: 502, platform: 'instagram', idempotencyKey: d.idempotencyKey, error: msg } }];\n}"
+      },
+      "id": "pub-ig",
+      "name": "IG Reels & Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst ver = $env.META_GRAPH_VERSION || 'v27.0';\nconst pageId = d.accountExternalId || $env.FB_PAGE_ID || '';\nconst token = $env.FB_PAGE_ACCESS_TOKEN || '';\nif (!pageId || !token) {\n  return [{ json: { ok: false, statusCode: 400, platform: 'facebook', idempotencyKey: d.idempotencyKey, error: 'FB_PAGE_ID atau FB_PAGE_ACCESS_TOKEN belum diisi di n8n/.env' } }];\n}\nlet endpoint = 'feed';\nlet body = { message: d.caption, access_token: token };\nif (d.primaryMediaKind === 'video' && d.primaryMediaUrl) {\n  endpoint = 'videos';\n  body = { file_url: d.primaryMediaUrl, description: d.caption, title: d.title || '', access_token: token };\n} else if (d.primaryMediaKind === 'image' && d.primaryMediaUrl) {\n  endpoint = 'photos';\n  body = { url: d.primaryMediaUrl, caption: d.caption, access_token: token };\n}\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `https://graph.facebook.com/${ver}/${encodeURIComponent(pageId)}/${endpoint}`,\n    body: new URLSearchParams(body).toString(),\n    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n    json: true\n  });\n  return [{ json: { ok: true, statusCode: 200, platform: 'facebook', idempotencyKey: d.idempotencyKey, externalId: String(res.post_id || res.id || ''), endpoint } }];\n} catch (err) {\n  const msg = String(err.message || err).split(token).join('[REDACTED]').slice(0, 300);\n  return [{ json: { ok: false, statusCode: 502, platform: 'facebook', idempotencyKey: d.idempotencyKey, error: msg } }];\n}"
+      },
+      "id": "pub-fb",
+      "name": "FB Video, Photo & Feed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ok: true, statusCode: 200, platform: 'tiktok', idempotencyKey: d.idempotencyKey, externalId: `tt_queued_${d.targetId || Date.now()}`, message: 'Siap disambungkan ke node TikTok Content Posting API atau notifikasi upload manual.', mediaUrls: d.mediaUrls, localMediaUrls: d.localMediaUrls } }];"
+      },
+      "id": "pub-tiktok",
+      "name": "TikTok Handoff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ok: true, statusCode: 200, platform: 'youtube', idempotencyKey: d.idempotencyKey, externalId: `yt_queued_${d.targetId || Date.now()}`, message: 'Siap disambungkan ke node YouTube Upload (title, caption, localMediaUrls).', title: d.title, mediaUrls: d.mediaUrls, localMediaUrls: d.localMediaUrls } }];"
+      },
+      "id": "pub-yt",
+      "name": "YouTube Shorts Handoff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ok: true, statusCode: 200, platform: d.platform || 'other', idempotencyKey: d.idempotencyKey, externalId: `n8n_${d.platform}_${d.targetId || Date.now()}`, message: `Diterima oleh n8n untuk ${d.platform}. Tambahkan node publisher sesuai platform.` } }];"
+      },
+      "id": "pub-other",
+      "name": "Threads & Other",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 640]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n// Simpan idempotencyKey HANYA bila publikasi sukses agar retry post gagal tetap jalan\nif (d.ok && !d.duplicated && d.idempotencyKey) {\n  const store = $getWorkflowStaticData('global');\n  store.seen = store.seen || {};\n  store.seen[d.idempotencyKey] = d.externalId || 'ok';\n  const keys = Object.keys(store.seen);\n  if (keys.length > 500) {\n    for (const k of keys.slice(0, keys.length - 500)) delete store.seen[k];\n  }\n}\nreturn [{ json: d }];"
+      },
+      "id": "commit-idem",
+      "name": "Commit Idempotency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1740, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode || 200 }}"
+        }
+      },
+      "id": "respond-webhook",
+      "name": "Respond Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1980, 320]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": { "main": [[{ "node": "Verify HMAC & Idempotency", "type": "main", "index": 0 }]] },
+    "Verify HMAC & Idempotency": { "main": [[{ "node": "Auth OK?", "type": "main", "index": 0 }]] },
+    "Auth OK?": {
+      "main": [
+        [{ "node": "Duplicate?", "type": "main", "index": 0 }],
+        [{ "node": "Respond Result", "type": "main", "index": 0 }]
+      ]
+    },
+    "Duplicate?": {
+      "main": [
+        [{ "node": "Respond Result", "type": "main", "index": 0 }],
+        [{ "node": "Route by Platform", "type": "main", "index": 0 }]
+      ]
+    },
+    "Route by Platform": {
+      "main": [
+        [{ "node": "IG Reels & Image", "type": "main", "index": 0 }],
+        [{ "node": "FB Video, Photo & Feed", "type": "main", "index": 0 }],
+        [{ "node": "TikTok Handoff", "type": "main", "index": 0 }],
+        [{ "node": "YouTube Shorts Handoff", "type": "main", "index": 0 }],
+        [{ "node": "Threads & Other", "type": "main", "index": 0 }]
+      ]
+    },
+    "IG Reels & Image": { "main": [[{ "node": "Commit Idempotency", "type": "main", "index": 0 }]] },
+    "FB Video, Photo & Feed": { "main": [[{ "node": "Commit Idempotency", "type": "main", "index": 0 }]] },
+    "TikTok Handoff": { "main": [[{ "node": "Commit Idempotency", "type": "main", "index": 0 }]] },
+    "YouTube Shorts Handoff": { "main": [[{ "node": "Commit Idempotency", "type": "main", "index": 0 }]] },
+    "Threads & Other": { "main": [[{ "node": "Commit Idempotency", "type": "main", "index": 0 }]] },
+    "Commit Idempotency": { "main": [[{ "node": "Respond Result", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

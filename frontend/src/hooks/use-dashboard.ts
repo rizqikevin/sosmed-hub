@@ -1,0 +1,962 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+
+import {
+  defaultSchedule,
+  getCalendarCells,
+  makeDateParts,
+  shiftDate,
+} from "@/lib/date"
+import {
+  getJson,
+  loadAnalyticsData,
+  loadCalendarData,
+  loadMediaData,
+} from "@/lib/api"
+import type {
+  Analytics,
+  AuditLog,
+  Bootstrap,
+  CalendarMode,
+  Channel,
+  ChannelForm,
+  ComposerAction,
+  ComposerForm,
+  DateParts,
+  ImportedBundle,
+  ImportBundle,
+  MediaAsset,
+  MetaAccount,
+  MetricsForm,
+  Post,
+  QueueStatus,
+  ScheduledLocal,
+  Target,
+} from "@/lib/types"
+
+export type DashboardView =
+  "calendar" | "queue" | "media" | "accounts" | "analytics" | "importer"
+
+export function useDashboard() {
+  const [data, setData] = useState<Bootstrap | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [mode, setMode] = useState<CalendarMode>("month")
+  const [view, setView] = useState<
+    "calendar" | "queue" | "media" | "accounts" | "analytics" | "importer"
+  >("calendar")
+  const [importBundles, setImportBundles] = useState<ImportBundle[]>([])
+  const [importBaseDir, setImportBaseDir] = useState("")
+  const [importBusy, setImportBusy] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [accountBusy, setAccountBusy] = useState(false)
+  const [channelDialogOpen, setChannelDialogOpen] = useState(false)
+  const [channelForm, setChannelForm] = useState<ChannelForm | null>(null)
+  const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
+  const [metricsForm, setMetricsForm] = useState<MetricsForm | null>(null)
+  const [accountError, setAccountError] = useState<string | null>(null)
+  const [metaAccounts, setMetaAccounts] = useState<MetaAccount[]>([])
+  const [analytics, setAnalytics] = useState<Analytics | null>(null)
+  const [logs, setLogs] = useState<AuditLog[]>([])
+  const [media, setMedia] = useState<MediaAsset[]>([])
+  const [mediaSearch, setMediaSearch] = useState("")
+  const [mediaKindFilter, setMediaKindFilter] = useState<
+    "all" | "image" | "video"
+  >("all")
+  const [mediaBusy, setMediaBusy] = useState(false)
+  const [mediaError, setMediaError] = useState<string | null>(null)
+  const [platformFilter, setPlatformFilter] = useState("all")
+  const [queueSearch, setQueueSearch] = useState("")
+  const [queueChannelFilter, setQueueChannelFilter] = useState("all")
+  const [queueStatusFilter, setQueueStatusFilter] = useState<
+    QueueStatus | "all"
+  >("all")
+  const [queueBusyTargetId, setQueueBusyTargetId] = useState<string | null>(
+    null
+  )
+  const [queueError, setQueueError] = useState<string | null>(null)
+  const [anchor, setAnchor] = useState<DateParts | null>(null)
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [composerBusy, setComposerBusy] = useState(false)
+  const [composerError, setComposerError] = useState<string | null>(null)
+  const [reschedulingTargetId, setReschedulingTargetId] = useState<
+    string | null
+  >(null)
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null)
+  const [composer, setComposer] = useState<ComposerForm>({
+    editingPostId: null,
+    targetIds: {},
+    title: "",
+    pillar: "Edukasi Teknologi",
+    caption: "",
+    firstComment: "",
+    scheduledLocal: "",
+    channelIds: [],
+    mediaIds: [],
+  })
+
+  const refresh = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [next, nextMedia, analyticsData] = await Promise.all([
+        loadCalendarData(),
+        loadMediaData(),
+        loadAnalyticsData(),
+      ])
+      setData(next)
+      setAnalytics(analyticsData.analytics)
+      setLogs(analyticsData.logs)
+      setMedia(nextMedia)
+      setAnchor(
+        (current) =>
+          current ??
+          next.nowLocal ??
+          makeDateParts(
+            new Date().getFullYear(),
+            new Date().getMonth() + 1,
+            new Date().getDate()
+          )
+      )
+      setError(null)
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Gagal memuat kalender"
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([loadCalendarData(), loadMediaData(), loadAnalyticsData()])
+      .then(([next, nextMedia, analyticsData]) => {
+        if (cancelled) return
+        setAnalytics(analyticsData.analytics)
+        setLogs(analyticsData.logs)
+        if (cancelled) return
+        setData(next)
+        setMedia(nextMedia)
+        setAnchor(
+          next.nowLocal ??
+            makeDateParts(
+              new Date().getFullYear(),
+              new Date().getMonth() + 1,
+              new Date().getDate()
+            )
+        )
+        setError(null)
+      })
+      .catch((reason) => {
+        if (!cancelled)
+          setError(
+            reason instanceof Error ? reason.message : "Gagal memuat data"
+          )
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const activeChannels = useMemo(
+    () => data?.channels.filter((channel) => channel.active) ?? [],
+    [data?.channels]
+  )
+  const posts = useMemo(() => data?.posts ?? [], [data?.posts])
+  const platformMap = useMemo(
+    () =>
+      new Map(
+        (data?.platforms ?? []).map((platform) => [platform.id, platform])
+      ),
+    [data?.platforms]
+  )
+  const events = useMemo(
+    () =>
+      posts.flatMap((post) =>
+        post.targets
+          .filter(
+            (target) =>
+              target.scheduledLocal &&
+              (platformFilter === "all" || target.platform === platformFilter)
+          )
+          .map((target) => ({
+            post,
+            target,
+            scheduled: target.scheduledLocal as ScheduledLocal,
+          }))
+      ),
+    [posts, platformFilter]
+  )
+  const eventsByDate = useMemo(() => {
+    const grouped = new Map<string, typeof events>()
+    for (const event of events)
+      grouped.set(event.scheduled.dateKey, [
+        ...(grouped.get(event.scheduled.dateKey) ?? []),
+        event,
+      ])
+    for (const group of grouped.values())
+      group.sort((a, b) =>
+        a.scheduled.timeKey.localeCompare(b.scheduled.timeKey)
+      )
+    return grouped
+  }, [events])
+  const calendar = getCalendarCells(
+    anchor ??
+      makeDateParts(
+        new Date().getFullYear(),
+        new Date().getMonth() + 1,
+        new Date().getDate()
+      ),
+    mode
+  )
+  const todayKey = data?.nowLocal?.dateKey
+  const scheduledCount = posts.reduce(
+    (count, post) =>
+      count +
+      post.targets.filter((target) => target.status === "scheduled").length,
+    0
+  )
+  const usedPlatforms = [
+    ...new Set(activeChannels.map((channel) => channel.platform)),
+  ]
+  const filteredMedia = useMemo(
+    () =>
+      media.filter((asset) => {
+        const query = mediaSearch.trim().toLowerCase()
+        return (
+          (mediaKindFilter === "all" || asset.mediaKind === mediaKindFilter) &&
+          (!query ||
+            `${asset.originalName} ${asset.altText ?? ""}`
+              .toLowerCase()
+              .includes(query))
+        )
+      }),
+    [media, mediaKindFilter, mediaSearch]
+  )
+  const queueEntries = useMemo(
+    () =>
+      posts.flatMap((post) =>
+        post.targets
+          .filter(
+            (target) =>
+              queueChannelFilter === "all" ||
+              target.channelId === queueChannelFilter
+          )
+          .map((target) => ({
+            post,
+            target,
+            status:
+              target.status === "publishing"
+                ? ("scheduled" as QueueStatus)
+                : (target.status as QueueStatus),
+          }))
+          .filter(({ post, target, status }) => {
+            if (queueStatusFilter !== "all" && status !== queueStatusFilter)
+              return false
+            const query = queueSearch.trim().toLowerCase()
+            return (
+              !query ||
+              `${post.title} ${post.globalCaption} ${post.pillar ?? ""} ${target.channelName ?? ""}`
+                .toLowerCase()
+                .includes(query)
+            )
+          })
+      ),
+    [posts, queueChannelFilter, queueStatusFilter, queueSearch]
+  )
+
+  function moveCalendar(direction: number) {
+    const current =
+      anchor ??
+      makeDateParts(
+        new Date().getFullYear(),
+        new Date().getMonth() + 1,
+        new Date().getDate()
+      )
+    setAnchor(
+      shiftDate(current, mode === "month" ? direction * 28 : direction * 7)
+    )
+  }
+
+  function goToday() {
+    if (data?.nowLocal) setAnchor(data.nowLocal)
+  }
+
+  function openComposer() {
+    const firstChannel =
+      activeChannels.find((channel) => channel.effectiveMode === "live") ??
+      activeChannels[0]
+    setComposer({
+      editingPostId: null,
+      targetIds: {},
+      title: "",
+      pillar: "Edukasi Teknologi",
+      caption: "",
+      firstComment: "",
+      scheduledLocal: defaultSchedule(data?.nowLocal),
+      channelIds: firstChannel ? [firstChannel.id] : [],
+      mediaIds: [],
+    })
+    setComposerError(null)
+    setComposerOpen(true)
+  }
+
+  function openComposerForPost(post: Post, target: Target) {
+    const targets = post.targets.filter((item) => item.channelId)
+    const firstSchedule = target.scheduledLocal
+    setComposer({
+      editingPostId: post.id,
+      targetIds: Object.fromEntries(
+        targets.map((item) => [item.channelId as string, item.id])
+      ),
+      title: post.title,
+      pillar: post.pillar ?? "Umum",
+      caption: post.globalCaption,
+      firstComment: post.firstComment ?? "",
+      scheduledLocal:
+        firstSchedule?.isoLocal ??
+        `${firstSchedule?.dateKey ?? ""}T${firstSchedule?.timeKey ?? "19:00"}`,
+      channelIds: targets.map((item) => item.channelId as string),
+      mediaIds: (post.media ?? []).map((item) => item.id),
+    })
+    setComposerError(null)
+    setComposerOpen(true)
+  }
+
+  function updateComposer<K extends keyof ComposerForm>(
+    field: K,
+    value: ComposerForm[K]
+  ) {
+    setComposer((current) => ({ ...current, [field]: value }))
+  }
+
+  async function rescheduleTarget(targetId: string, dateKey: string) {
+    setReschedulingTargetId(targetId)
+    setRescheduleError(null)
+    try {
+      const response = await fetch(
+        `/api/targets/${encodeURIComponent(targetId)}/reschedule`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dateKey }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal memindahkan jadwal (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setRescheduleError(
+        reason instanceof Error ? reason.message : "Gagal memindahkan jadwal"
+      )
+    } finally {
+      setReschedulingTargetId(null)
+    }
+  }
+
+  async function saveComposer(action: ComposerAction) {
+    if (!composer.channelIds.length)
+      return setComposerError("Pilih minimal satu channel.")
+    if (action === "schedule" && !composer.scheduledLocal)
+      return setComposerError("Isi waktu jadwal terlebih dahulu.")
+    setComposerBusy(true)
+    setComposerError(null)
+    try {
+      const endpoint = composer.editingPostId
+        ? `/api/posts/${encodeURIComponent(composer.editingPostId)}`
+        : "/api/posts"
+      const targets = composer.channelIds.map((channelId) => ({
+        id: composer.targetIds[channelId],
+        channelId,
+        status:
+          action === "schedule"
+            ? "scheduled"
+            : action === "draft"
+              ? "draft"
+              : undefined,
+        clearSchedule: action === "draft",
+        scheduledLocal:
+          action === "schedule" ? composer.scheduledLocal : undefined,
+      }))
+      const response = await fetch(endpoint, {
+        method: composer.editingPostId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: composer.title,
+          globalCaption: composer.caption,
+          firstComment: composer.firstComment,
+          pillar: composer.pillar,
+          action,
+          scheduledLocal:
+            action === "schedule" ? composer.scheduledLocal : undefined,
+          mediaIds: composer.mediaIds,
+          targets,
+        }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(result.error || `Gagal menyimpan (${response.status})`)
+      setComposerOpen(false)
+      await refresh()
+    } catch (reason) {
+      setComposerError(
+        reason instanceof Error ? reason.message : "Gagal menyimpan postingan"
+      )
+    } finally {
+      setComposerBusy(false)
+    }
+  }
+
+  async function uploadMediaFiles(files: FileList | File[]) {
+    const selected = Array.from(files)
+    if (!selected.length) return
+    setMediaBusy(true)
+    setMediaError(null)
+    try {
+      for (const file of selected) {
+        const response = await fetch("/api/media/upload", {
+          method: "POST",
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+            "X-Filename": encodeURIComponent(file.name),
+          },
+          body: file,
+        })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok)
+          throw new Error(result.error || `Gagal unggah ${file.name}`)
+      }
+      setMedia(await loadMediaData())
+    } catch (reason) {
+      setMediaError(
+        reason instanceof Error ? reason.message : "Gagal mengunggah media"
+      )
+    } finally {
+      setMediaBusy(false)
+    }
+  }
+
+  async function deleteMedia(asset: MediaAsset) {
+    if (!window.confirm(`Hapus ${asset.originalName} dari pustaka?`)) return
+    setMediaBusy(true)
+    setMediaError(null)
+    try {
+      const response = await fetch(
+        `/api/media/${encodeURIComponent(asset.id)}`,
+        { method: "DELETE" }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(result.error || `Gagal menghapus (${response.status})`)
+      setMedia((current) => current.filter((item) => item.id !== asset.id))
+    } catch (reason) {
+      setMediaError(
+        reason instanceof Error ? reason.message : "Gagal menghapus media"
+      )
+    } finally {
+      setMediaBusy(false)
+    }
+  }
+
+  function useMediaInComposer(asset: MediaAsset) {
+    openComposer()
+    setComposer((current) => ({ ...current, mediaIds: [asset.id] }))
+  }
+
+  async function scanImporter() {
+    setImportBusy(true)
+    setImportError(null)
+    try {
+      const result = await getJson<{
+        exists: boolean
+        baseDir: string
+        bundles: ImportBundle[]
+      }>("/api/importer/scan")
+      setImportBaseDir(result.baseDir)
+      setImportBundles(result.bundles)
+    } catch (reason) {
+      setImportError(
+        reason instanceof Error
+          ? reason.message
+          : "Gagal memindai folder Importer"
+      )
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  async function loadImporterBundle(bundle: ImportBundle) {
+    setImportBusy(true)
+    setImportError(null)
+    try {
+      const response = await fetch("/api/importer/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ relFolder: bundle.relFolder }),
+      })
+      const result = (await response.json().catch(() => ({}))) as ImportedBundle
+      if (!response.ok)
+        throw new Error(
+          (result as ImportedBundle & { error?: string }).error ||
+            `Gagal memuat bundle (${response.status})`
+        )
+      setComposer({
+        editingPostId: null,
+        targetIds: {},
+        title: result.title || "",
+        pillar: "Edukasi Teknologi",
+        caption: result.caption || "",
+        firstComment: "",
+        scheduledLocal: defaultSchedule(data?.nowLocal),
+        channelIds: activeChannels[0] ? [activeChannels[0].id] : [],
+        mediaIds: result.media.map((asset) => asset.id),
+      })
+      setComposerError(
+        result.skipped?.length
+          ? `Sebagian media dilewati: ${result.skipped.join(", ")}`
+          : null
+      )
+      setComposerOpen(true)
+    } catch (reason) {
+      setImportError(
+        reason instanceof Error ? reason.message : "Gagal memuat bundle"
+      )
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  async function loadMetaAccounts() {
+    try {
+      const result = await getJson<{ accounts: MetaAccount[] }>(
+        "/api/meta/accounts"
+      )
+      setMetaAccounts(result.accounts)
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal memuat akun Meta"
+      )
+    }
+  }
+
+  function openChannelEditor(channel?: Channel) {
+    setChannelForm({
+      id: channel?.id ?? null,
+      platform: channel?.platform ?? data?.platforms[0]?.id ?? "instagram",
+      name: channel?.name ?? "",
+      handle: channel?.handle ?? "",
+      brandGroup: channel?.brandGroup ?? "Utama",
+      connectionMode: channel?.connectionMode ?? "dry_run",
+      dailyCap: String(channel?.dailyCap ?? 3),
+      envTokenKey: channel?.envTokenKey ?? "",
+      accountExternalId: channel?.accountExternalId ?? "",
+      webhookUrl: channel?.webhookUrl ?? "",
+      dayOfWeek: "1",
+      timeHhmm: "19:00",
+    })
+    setChannelDialogOpen(true)
+  }
+
+  async function saveChannelForm() {
+    if (!channelForm?.name.trim())
+      return setAccountError("Nama channel wajib diisi.")
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch(
+        channelForm.id
+          ? `/api/channels/${encodeURIComponent(channelForm.id)}`
+          : "/api/channels",
+        {
+          method: channelForm.id ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...channelForm,
+            dailyCap: Number(channelForm.dailyCap) || 3,
+          }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menyimpan channel (${response.status})`
+        )
+      setChannelDialogOpen(false)
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal menyimpan channel"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  async function deleteChannel(channel: Channel) {
+    if (!window.confirm(`Hapus channel "${channel.name}" beserta jadwalnya?`))
+      return
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch(
+        `/api/channels/${encodeURIComponent(channel.id)}`,
+        { method: "DELETE" }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menghapus channel (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal menghapus channel"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  async function addChannelSlot(
+    channelId: string,
+    dayOfWeek: number,
+    timeHhmm: string
+  ) {
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch(
+        `/api/channels/${encodeURIComponent(channelId)}/slots`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dayOfWeek, timeHhmm }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menambah slot (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal menambah slot"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  async function deleteChannelSlot(slotId: string) {
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch(`/api/slots/${encodeURIComponent(slotId)}`, {
+        method: "DELETE",
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menghapus slot (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal menghapus slot"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  function openMetricsEditor(post: Post, target: Target) {
+    const metrics = target.metrics ?? {
+      views: 0,
+      likes: 0,
+      comments: 0,
+      saves: 0,
+      shares: 0,
+    }
+    setMetricsForm({
+      targetId: target.id,
+      title: post.title || "Postingan",
+      channelName:
+        target.channelName ?? target.platformLabel ?? target.platform,
+      views: String(metrics.views),
+      likes: String(metrics.likes),
+      comments: String(metrics.comments),
+      saves: String(metrics.saves),
+      shares: String(metrics.shares),
+    })
+    setMetricsDialogOpen(true)
+  }
+
+  async function saveMetrics() {
+    if (!metricsForm) return
+    setQueueBusyTargetId(metricsForm.targetId)
+    setQueueError(null)
+    try {
+      const response = await fetch(
+        `/api/targets/${encodeURIComponent(metricsForm.targetId)}/metrics`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            views: Number(metricsForm.views) || 0,
+            likes: Number(metricsForm.likes) || 0,
+            comments: Number(metricsForm.comments) || 0,
+            saves: Number(metricsForm.saves) || 0,
+            shares: Number(metricsForm.shares) || 0,
+          }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menyimpan metrik (${response.status})`
+        )
+      setMetricsDialogOpen(false)
+      await refresh()
+    } catch (reason) {
+      setQueueError(
+        reason instanceof Error ? reason.message : "Gagal menyimpan metrik"
+      )
+    } finally {
+      setQueueBusyTargetId(null)
+    }
+  }
+
+  async function updateChannel(
+    channelId: string,
+    payload: Record<string, unknown>
+  ) {
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch(
+        `/api/channels/${encodeURIComponent(channelId)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal memperbarui channel (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal memperbarui channel"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  async function connectMetaAccount(account: MetaAccount) {
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch("/api/meta/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(account),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menghubungkan akun (${response.status})`
+        )
+      setMetaAccounts((current) => current.filter((item) => item !== account))
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal menghubungkan akun"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  async function disconnectMetaAccount(channelId: string) {
+    if (!window.confirm("Putuskan koneksi Meta dan nonaktifkan channel ini?"))
+      return
+    setAccountBusy(true)
+    setAccountError(null)
+    try {
+      const response = await fetch("/api/meta/disconnect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channelId }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal memutuskan koneksi (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setAccountError(
+        reason instanceof Error ? reason.message : "Gagal memutuskan koneksi"
+      )
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  async function runSchedulerTick() {
+    setQueueBusyTargetId("scheduler")
+    setQueueError(null)
+    try {
+      const response = await fetch("/api/scheduler/tick", { method: "POST" })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal menjalankan antrean (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setQueueError(
+        reason instanceof Error ? reason.message : "Gagal menjalankan antrean"
+      )
+    } finally {
+      setQueueBusyTargetId(null)
+    }
+  }
+
+  async function runQueueAction(
+    targetId: string,
+    path: string,
+    method: "POST" | "DELETE"
+  ) {
+    setQueueBusyTargetId(targetId)
+    setQueueError(null)
+    try {
+      const response = await fetch(
+        `/api/targets/${encodeURIComponent(targetId)}${path}`,
+        { method }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Aksi antrean gagal (${response.status})`
+        )
+      await refresh()
+    } catch (reason) {
+      setQueueError(
+        reason instanceof Error ? reason.message : "Aksi antrean gagal"
+      )
+    } finally {
+      setQueueBusyTargetId(null)
+    }
+  }
+
+  async function deleteQueueTarget(targetId: string) {
+    if (!window.confirm("Hapus target postingan ini?")) return
+    await runQueueAction(targetId, "", "DELETE")
+  }
+
+  async function publishQueueTarget(targetId: string) {
+    if (!window.confirm("Proses target sekarang sesuai mode channel?")) return
+    await runQueueAction(targetId, "/publish-now", "POST")
+  }
+
+  return {
+    data,
+    error,
+    loading,
+    mode,
+    setMode,
+    view,
+    setView,
+    importBundles,
+    importBaseDir,
+    importBusy,
+    importError,
+    accountBusy,
+    channelDialogOpen,
+    setChannelDialogOpen,
+    channelForm,
+    setChannelForm,
+    accountError,
+    metaAccounts,
+    analytics,
+    logs,
+    media,
+    mediaSearch,
+    setMediaSearch,
+    mediaKindFilter,
+    setMediaKindFilter,
+    mediaBusy,
+    mediaError,
+    platformFilter,
+    setPlatformFilter,
+    queueSearch,
+    setQueueSearch,
+    queueChannelFilter,
+    setQueueChannelFilter,
+    queueStatusFilter,
+    setQueueStatusFilter,
+    queueBusyTargetId,
+    queueError,
+    anchor,
+    calendar,
+    todayKey,
+    scheduledCount,
+    usedPlatforms,
+    filteredMedia,
+    queueEntries,
+    composerOpen,
+    setComposerOpen,
+    composerBusy,
+    composerError,
+    reschedulingTargetId,
+    rescheduleError,
+    composer,
+    metricsDialogOpen,
+    setMetricsDialogOpen,
+    metricsForm,
+    setMetricsForm,
+    activeChannels,
+    platformMap,
+    eventsByDate,
+    posts,
+    refresh,
+    moveCalendar,
+    goToday,
+    openComposer,
+    openComposerForPost,
+    updateComposer,
+    rescheduleTarget,
+    saveComposer,
+    uploadMediaFiles,
+    deleteMedia,
+    useMediaInComposer,
+    scanImporter,
+    loadImporterBundle,
+    loadMetaAccounts,
+    openChannelEditor,
+    saveChannelForm,
+    deleteChannel,
+    addChannelSlot,
+    deleteChannelSlot,
+    openMetricsEditor,
+    saveMetrics,
+    updateChannel,
+    connectMetaAccount,
+    disconnectMetaAccount,
+    runSchedulerTick,
+    runQueueAction,
+    deleteQueueTarget,
+    publishQueueTarget,
+  }
+}

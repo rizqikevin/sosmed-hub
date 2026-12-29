@@ -1,0 +1,604 @@
+import type { Dispatch, SetStateAction } from "react"
+
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
+import type {
+  Bootstrap,
+  Channel,
+  ChannelForm,
+  ComposerAction,
+  ComposerForm,
+  MetricsForm,
+} from "@/lib/types"
+
+type AppDialogsProps = {
+  data: Bootstrap | null
+  activeChannels: Channel[]
+  composerOpen: boolean
+  setComposerOpen: (open: boolean) => void
+  composer: ComposerForm
+  composerError: string | null
+  composerBusy: boolean
+  updateComposer: <K extends keyof ComposerForm>(
+    field: K,
+    value: ComposerForm[K]
+  ) => void
+  saveComposer: (action: ComposerAction) => void
+  channelDialogOpen: boolean
+  setChannelDialogOpen: (open: boolean) => void
+  channelForm: ChannelForm | null
+  setChannelForm: Dispatch<SetStateAction<ChannelForm | null>>
+  accountBusy: boolean
+  saveChannelForm: () => void
+  addChannelSlot: (
+    channelId: string,
+    dayOfWeek: number,
+    timeHhmm: string
+  ) => void
+  metricsDialogOpen: boolean
+  setMetricsDialogOpen: (open: boolean) => void
+  metricsForm: MetricsForm | null
+  setMetricsForm: Dispatch<SetStateAction<MetricsForm | null>>
+  queueBusyTargetId: string | null
+  saveMetrics: () => void
+}
+
+const weekDays = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
+const pillars = [
+  "Edukasi Teknologi",
+  "Tips Praktis",
+  "Promosi Unit",
+  "Behind the Scenes",
+  "Storytelling",
+  "Umum",
+]
+const metricFields = ["views", "likes", "comments", "saves", "shares"] as const
+
+export function AppDialogs({
+  data,
+  activeChannels,
+  composerOpen,
+  setComposerOpen,
+  composer,
+  composerError,
+  composerBusy,
+  updateComposer,
+  saveComposer,
+  channelDialogOpen,
+  setChannelDialogOpen,
+  channelForm,
+  setChannelForm,
+  accountBusy,
+  saveChannelForm,
+  addChannelSlot,
+  metricsDialogOpen,
+  setMetricsDialogOpen,
+  metricsForm,
+  setMetricsForm,
+  queueBusyTargetId,
+  saveMetrics,
+}: AppDialogsProps) {
+  return (
+    <>
+      <ComposerDialog
+        open={composerOpen}
+        onOpenChange={setComposerOpen}
+        data={data}
+        activeChannels={activeChannels}
+        composer={composer}
+        composerError={composerError}
+        composerBusy={composerBusy}
+        updateComposer={updateComposer}
+        saveComposer={saveComposer}
+      />
+      <ChannelDialog
+        open={channelDialogOpen}
+        onOpenChange={setChannelDialogOpen}
+        data={data}
+        channelForm={channelForm}
+        setChannelForm={setChannelForm}
+        accountBusy={accountBusy}
+        saveChannelForm={saveChannelForm}
+        addChannelSlot={addChannelSlot}
+      />
+      <MetricsDialog
+        open={metricsDialogOpen}
+        onOpenChange={setMetricsDialogOpen}
+        form={metricsForm}
+        setForm={setMetricsForm}
+        busy={queueBusyTargetId === metricsForm?.targetId}
+        onSave={saveMetrics}
+      />
+    </>
+  )
+}
+
+type ComposerDialogProps = Pick<
+  AppDialogsProps,
+  | "data"
+  | "activeChannels"
+  | "composer"
+  | "composerError"
+  | "composerBusy"
+  | "updateComposer"
+  | "saveComposer"
+> & {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+function ComposerDialog({
+  open,
+  onOpenChange,
+  data,
+  activeChannels,
+  composer,
+  composerError,
+  composerBusy,
+  updateComposer,
+  saveComposer,
+}: ComposerDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {composer.editingPostId ? "Edit Postingan" : "Buat Postingan Baru"}
+          </DialogTitle>
+          <DialogDescription>
+            {composer.editingPostId
+              ? "Ubah isi atau waktu jadwal postingan ini."
+              : "Tulis sekali, pilih channel, lalu simpan sebagai draft atau jadwalkan."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-4 py-2">
+          <div className="grid gap-2">
+            <Label htmlFor="react-composer-channels">Target akun</Label>
+            <div
+              id="react-composer-channels"
+              className="grid gap-2 sm:grid-cols-2"
+            >
+              {activeChannels.map((channel) => (
+                <label
+                  key={channel.id}
+                  className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    checked={composer.channelIds.includes(channel.id)}
+                    onChange={(event) =>
+                      updateComposer(
+                        "channelIds",
+                        event.target.checked
+                          ? [...composer.channelIds, channel.id]
+                          : composer.channelIds.filter(
+                              (id) => id !== channel.id
+                            )
+                      )
+                    }
+                  />
+                  <span>{channel.name}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {channel.platformLabel ?? channel.platform}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
+            <div className="grid gap-2">
+              <Label htmlFor="react-composer-title">
+                Judul internal / YouTube
+              </Label>
+              <Input
+                id="react-composer-title"
+                value={composer.title}
+                onChange={(event) =>
+                  updateComposer("title", event.target.value)
+                }
+                placeholder="Misal: Cara Kerja Kartu RFID"
+                maxLength={180}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="react-composer-pillar">Pilar konten</Label>
+              <Select
+                value={composer.pillar}
+                onValueChange={(value) =>
+                  value && updateComposer("pillar", value)
+                }
+              >
+                <SelectTrigger id="react-composer-pillar" className="w-full">
+                  <SelectValue placeholder="Pilih pilar" />
+                </SelectTrigger>
+                <SelectContent>
+                  {pillars.map((pillar) => (
+                    <SelectItem key={pillar} value={pillar}>
+                      {pillar}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="react-composer-caption">Caption global</Label>
+            <Textarea
+              id="react-composer-caption"
+              value={composer.caption}
+              onChange={(event) =>
+                updateComposer("caption", event.target.value)
+              }
+              placeholder="Tulis hook kuat di baris pertama, poin ringkas, CTA, dan hashtag relevan..."
+              rows={6}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="react-composer-comment">
+              Komentar pertama (opsional)
+            </Label>
+            <Input
+              id="react-composer-comment"
+              value={composer.firstComment}
+              onChange={(event) =>
+                updateComposer("firstComment", event.target.value)
+              }
+              placeholder="Pertanyaan pemantik diskusi atau tautan..."
+            />
+          </div>
+          <div className="grid gap-2 sm:max-w-xs">
+            <Label htmlFor="react-composer-schedule">
+              Waktu jadwal ({data?.tzLabel ?? "WIB"})
+            </Label>
+            <Input
+              id="react-composer-schedule"
+              type="datetime-local"
+              value={composer.scheduledLocal}
+              onChange={(event) =>
+                updateComposer("scheduledLocal", event.target.value)
+              }
+            />
+          </div>
+          {composerError && (
+            <p
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              role="alert"
+            >
+              {composerError}
+            </p>
+          )}
+        </div>
+
+        <DialogFooter className="flex-wrap sm:justify-end">
+          <Button
+            variant="outline"
+            onClick={() => saveComposer("draft")}
+            disabled={composerBusy}
+          >
+            Simpan Draft
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => saveComposer("next_slot")}
+            disabled={composerBusy}
+          >
+            Masuk Antrean
+          </Button>
+          <Button
+            onClick={() => saveComposer("schedule")}
+            disabled={composerBusy}
+          >
+            {composerBusy ? "Menyimpan…" : "Jadwalkan"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type ChannelDialogProps = Pick<
+  AppDialogsProps,
+  | "data"
+  | "channelForm"
+  | "setChannelForm"
+  | "accountBusy"
+  | "saveChannelForm"
+  | "addChannelSlot"
+> & {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+function ChannelDialog({
+  open,
+  onOpenChange,
+  data,
+  channelForm,
+  setChannelForm,
+  accountBusy,
+  saveChannelForm,
+  addChannelSlot,
+}: ChannelDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>
+            {channelForm?.id ? "Atur Channel" : "Tambah Channel Baru"}
+          </DialogTitle>
+          <DialogDescription>
+            Konfigurasi channel dan mode pengiriman.
+          </DialogDescription>
+        </DialogHeader>
+        {channelForm && (
+          <div className="grid gap-3">
+            <div className="grid gap-2">
+              <Label>Nama Channel</Label>
+              <Input
+                value={channelForm.name}
+                onChange={(event) =>
+                  setChannelForm({ ...channelForm, name: event.target.value })
+                }
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label>Platform</Label>
+                <select
+                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  value={channelForm.platform}
+                  disabled={Boolean(channelForm.id)}
+                  onChange={(event) =>
+                    setChannelForm({
+                      ...channelForm,
+                      platform: event.target.value,
+                    })
+                  }
+                >
+                  {(data?.platforms ?? []).map((platform) => (
+                    <option key={platform.id} value={platform.id}>
+                      {platform.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-2">
+                <Label>Handle / Nama Halaman</Label>
+                <Input
+                  value={channelForm.handle}
+                  onChange={(event) =>
+                    setChannelForm({
+                      ...channelForm,
+                      handle: event.target.value,
+                    })
+                  }
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label>Grup Brand</Label>
+                <Input
+                  value={channelForm.brandGroup}
+                  onChange={(event) =>
+                    setChannelForm({
+                      ...channelForm,
+                      brandGroup: event.target.value,
+                    })
+                  }
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label>Batas / Hari</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="25"
+                  value={channelForm.dailyCap}
+                  onChange={(event) =>
+                    setChannelForm({
+                      ...channelForm,
+                      dailyCap: event.target.value,
+                    })
+                  }
+                />
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label>Mode Pengiriman</Label>
+              <select
+                className="h-9 rounded-md border bg-background px-3 text-sm"
+                value={channelForm.connectionMode}
+                disabled={channelForm.envTokenKey === "META_OAUTH"}
+                onChange={(event) =>
+                  setChannelForm({
+                    ...channelForm,
+                    connectionMode: event.target.value,
+                  })
+                }
+              >
+                <option value="dry_run">Simulasi Lokal Aman (Dry-Run)</option>
+                <option value="live">Meta Graph API</option>
+                <option value="webhook">Webhook HTTPS</option>
+              </select>
+            </div>
+            <div className="grid gap-2">
+              <Label>Nama Env Variable Token</Label>
+              <Input
+                className="font-mono"
+                value={channelForm.envTokenKey}
+                disabled={channelForm.envTokenKey === "META_OAUTH"}
+                onChange={(event) =>
+                  setChannelForm({
+                    ...channelForm,
+                    envTokenKey: event.target.value,
+                  })
+                }
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label>Account / Page ID</Label>
+              <Input
+                className="font-mono"
+                value={channelForm.accountExternalId}
+                disabled={channelForm.envTokenKey === "META_OAUTH"}
+                onChange={(event) =>
+                  setChannelForm({
+                    ...channelForm,
+                    accountExternalId: event.target.value,
+                  })
+                }
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label>URL Webhook</Label>
+              <Input
+                className="font-mono"
+                value={channelForm.webhookUrl}
+                disabled={channelForm.envTokenKey === "META_OAUTH"}
+                onChange={(event) =>
+                  setChannelForm({
+                    ...channelForm,
+                    webhookUrl: event.target.value,
+                  })
+                }
+              />
+            </div>
+            {channelForm.id && (
+              <div className="grid gap-2 border-t pt-3">
+                <Label>Tambah Slot Mingguan</Label>
+                <div className="flex gap-2">
+                  <select
+                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    value={channelForm.dayOfWeek}
+                    onChange={(event) =>
+                      setChannelForm({
+                        ...channelForm,
+                        dayOfWeek: event.target.value,
+                      })
+                    }
+                  >
+                    {weekDays.map((day, index) => (
+                      <option key={day} value={index}>
+                        {day}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    type="time"
+                    value={channelForm.timeHhmm}
+                    onChange={(event) =>
+                      setChannelForm({
+                        ...channelForm,
+                        timeHhmm: event.target.value,
+                      })
+                    }
+                  />
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      addChannelSlot(
+                        channelForm.id!,
+                        Number(channelForm.dayOfWeek),
+                        channelForm.timeHhmm
+                      )
+                    }
+                    disabled={accountBusy}
+                  >
+                    Tambah Slot
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Batal
+          </Button>
+          <Button onClick={saveChannelForm} disabled={accountBusy}>
+            {accountBusy ? "Menyimpan…" : "Simpan"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function MetricsDialog({
+  open,
+  onOpenChange,
+  form,
+  setForm,
+  busy,
+  onSave,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  form: MetricsForm | null
+  setForm: Dispatch<SetStateAction<MetricsForm | null>>
+  busy: boolean
+  onSave: () => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Catat Metrik Aktual</DialogTitle>
+          <DialogDescription>
+            {form?.channelName} · {form?.title}
+          </DialogDescription>
+        </DialogHeader>
+        {form && (
+          <div className="grid grid-cols-2 gap-3">
+            {metricFields.map((field) => (
+              <div key={field} className="grid gap-2">
+                <Label>
+                  {field === "comments"
+                    ? "Komentar"
+                    : field[0].toUpperCase() + field.slice(1)}
+                </Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={form[field]}
+                  onChange={(event) =>
+                    setForm({ ...form, [field]: event.target.value })
+                  }
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Batal
+          </Button>
+          <Button onClick={onSave} disabled={busy}>
+            Simpan Metrik
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

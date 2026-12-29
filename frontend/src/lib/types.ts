@@ -1,0 +1,192 @@
+export type DateParts = {
+  year: number
+  month: number
+  day: number
+  dateKey: string
+}
+export type ScheduledLocal = DateParts & { timeKey: string; isoLocal?: string }
+
+export type MediaAsset = {
+  id: string
+  originalName: string
+  mimeType: string
+  mediaKind: "image" | "video" | string
+  sizeBytes: number
+  width?: number | null
+  height?: number | null
+  durationSec?: number | null
+  altText?: string
+  usageCount: number
+  url: string
+}
+
+export type Platform = {
+  id: string
+  label: string
+  shortLabel: string
+  color: string
+}
+
+export type Channel = {
+  id: string
+  name: string
+  handle?: string
+  brandGroup?: string
+  platform: string
+  platformLabel?: string
+  active: boolean
+  effectiveMode: string
+  connectionMode?: string
+  envTokenKey?: string
+  tokenConfigured?: boolean
+  effectiveReason?: string
+  webhookUrl?: string
+  accountExternalId?: string
+  dailyCap?: number
+  counts?: {
+    draft: number
+    scheduled: number
+    published: number
+    failed: number
+  }
+  slots?: Array<{
+    id: string
+    dayOfWeek: number
+    timeHhmm: string
+    label?: string
+    enabled: boolean
+  }>
+}
+
+export type Target = {
+  id: string
+  channelId?: string
+  platform: string
+  platformLabel?: string
+  shortLabel?: string
+  color?: string
+  channelName?: string
+  status: string
+  scheduledLocal?: ScheduledLocal | null
+  scheduledAt?: string | null
+  publishedAt?: string | null
+  effectiveCaption?: string
+  lastError?: string | null
+  publishMode?: string
+  metrics?: {
+    views: number
+    likes: number
+    comments: number
+    saves: number
+    shares: number
+    notes?: string
+  }
+}
+
+export type Post = {
+  id: string
+  title: string
+  globalCaption: string
+  media?: MediaAsset[]
+  firstComment?: string
+  pillar?: string
+  targets: Target[]
+}
+
+export type MetaAccount = { platform: string; id: string; name: string }
+export type Analytics = {
+  byStatus: Record<string, number>
+  byPlatform: Array<{
+    platform: string
+    label: string
+    color: string
+    draft: number
+    scheduled: number
+    published: number
+    failed: number
+    views: number
+    engagementRate: number | null
+  }>
+  next7Days: Array<{ dateKey: string; label: string; count: number }>
+  totalViews: number
+  overallEngagementRate: number | null
+}
+export type AuditLog = {
+  id: string
+  platform: string
+  mode: string
+  status: string
+  payloadHash?: string
+  message: string
+  createdAt: string
+  createdLocal?: ScheduledLocal | null
+}
+export type ImportBundle = {
+  episodeName: string
+  relFolder: string
+  mediaCount: number
+  hasCaption: boolean
+  captionPreview?: string
+}
+export type ImportedBundle = {
+  title: string
+  caption: string
+  sourceRef: string
+  skipped: string[]
+  media: MediaAsset[]
+}
+export type ChannelForm = {
+  id: string | null
+  platform: string
+  name: string
+  handle: string
+  brandGroup: string
+  connectionMode: string
+  dailyCap: string
+  envTokenKey: string
+  accountExternalId: string
+  webhookUrl: string
+  dayOfWeek: string
+  timeHhmm: string
+}
+export type MetricsForm = {
+  targetId: string
+  title: string
+  channelName: string
+  views: string
+  likes: string
+  comments: string
+  saves: string
+  shares: string
+}
+export type Bootstrap = {
+  tzLabel: string
+  tzOffsetMinutes: number
+  livePublishEnabled: boolean
+  channels: Channel[]
+  platforms: Platform[]
+  posts: Post[]
+  meta?: Record<string, { ready: boolean; callback: string }>
+  runtime?: {
+    metaGraphVersion?: string
+    publicBaseUrlConfigured?: boolean
+    webhookSecretConfigured?: boolean
+  }
+  nowLocal?: DateParts
+}
+
+export type ComposerAction = "draft" | "next_slot" | "schedule"
+export type ComposerForm = {
+  editingPostId: string | null
+  targetIds: Record<string, string>
+  title: string
+  pillar: string
+  caption: string
+  firstComment: string
+  scheduledLocal: string
+  channelIds: string[]
+  mediaIds: string[]
+}
+export type QueueStatus = "draft" | "scheduled" | "failed" | "published"
+export type CalendarMode = "month" | "week"
+export type CalendarCell = DateParts & { inMonth: boolean }

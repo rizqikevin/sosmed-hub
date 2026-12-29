@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { origin, fakeGoogle, session } = require('./google-helper');
-const { createApp } = require('../server');
+const { createApp } = require('../backend/app');
 const { parseToUtcIso, utcToLocalParts } = require('../lib/config');
 const { validateForPlatform } = require('../lib/platforms');
 const { findNextAvailableSlot, claimTargetAtomic, processTarget, runDueTick } = require('../lib/scheduler');

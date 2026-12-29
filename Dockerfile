@@ -16,7 +16,10 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY --from=build /app/server.js ./server.js
+COPY package*.json ./
+RUN npm ci --omit=dev --ignore-scripts
+
+COPY --from=build /app/backend ./backend
 COPY --from=build /app/lib ./lib
 COPY --from=build /app/public ./public
 COPY --from=build /app/package.json ./package.json
@@ -32,4 +35,4 @@ RUN mkdir -p /app/data /app/import
 VOLUME ["/app/data", "/app/import"]
 EXPOSE 4310
 
-CMD ["node", "server.js"]
+CMD ["node", "backend/app.js"]

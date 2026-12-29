@@ -84,6 +84,19 @@
     };
   }
 
+  let lastModalTrigger = null;
+
+  function showModal(modal) {
+    lastModalTrigger = document.activeElement;
+    modal.hidden = false;
+  }
+
+  function hideModal(modal) {
+    modal.hidden = true;
+    if (lastModalTrigger && document.contains(lastModalTrigger)) lastModalTrigger.focus();
+    lastModalTrigger = null;
+  }
+
   function toast(message, type = 'info') {
     const region = document.getElementById('toast-region');
     const el = document.createElement('div');
@@ -209,13 +222,6 @@
     document.getElementById('nav-count-queue').textContent = String(queuedCount);
     document.getElementById('nav-count-media').textContent = String(state.media.length);
 
-    const demoCount = state.analytics?.demoPostCount || 0;
-    const demoBanner = document.getElementById('demo-banner');
-    demoBanner.hidden = demoCount === 0;
-    if (demoCount > 0) {
-      document.getElementById('demo-banner-text').textContent =
-        `Ada ${demoCount} postingan berlabel [CONTOH] untuk pratinjau alur jadwal. Hapus kapan saja agar workspace bersih.`;
-    }
 
     // Sidebar channels
     const sideList = document.getElementById('sidebar-channel-list');
@@ -328,10 +334,9 @@
         ? `<div class="cal-empty-hint">
             <div>
               <strong>Kalender masih kosong — belum ada jadwal tersimpan.</strong>
-              <span>Buat postingan pertama, impor folder Siap Upload, atau muat 3 draft berlabel [CONTOH] untuk melihat alur kerja penuh.</span>
+              <span>Buat postingan pertama atau impor folder Siap Upload untuk mulai menjadwalkan konten.</span>
             </div>
             <div class="inline-actions">
-              <button type="button" class="btn btn-quiet btn-sm" id="btn-load-demo">Muat Contoh Jadwal</button>
               <button type="button" class="btn btn-primary btn-sm" id="btn-empty-create">Buat Postingan</button>
             </div>
           </div>`
@@ -428,15 +433,6 @@
         renderCalendar();
       })
     );
-    root.querySelector('#btn-load-demo')?.addEventListener('click', async () => {
-      try {
-        await api('/api/demo/load', { method: 'POST' });
-        toast('3 draft [CONTOH] dimuat ke kalender.', 'success');
-        await refreshAll();
-      } catch (e) {
-        toast(e.message, 'error');
-      }
-    });
     root.querySelector('#btn-empty-create')?.addEventListener('click', () => openComposer());
     root.querySelectorAll('[data-quick-date]').forEach((btn) =>
       btn.addEventListener('click', () => openComposer({ presetDate: btn.getAttribute('data-quick-date') }))
@@ -1122,7 +1118,7 @@
     syncCaptionInputFromActiveTab();
     renderComposerMediaStrip();
     renderComposerValidationAndPreview();
-    modal.hidden = false;
+    showModal(modal);
     titleEl.focus();
   }
 
@@ -1226,7 +1222,7 @@
         (m) => `<div class="media-chip" title="${esc(m.original_name || m.originalName)}">
           ${
             (m.media_kind || m.mediaKind) === 'image'
-              ? `<img src="${esc(safeUrl(m.url))}" alt="" />`
+              ? `<img src="${esc(safeUrl(m.url))}" alt="${esc(m.original_name || m.originalName || 'Media terlampir')}" />`
               : `<video src="${esc(safeUrl(m.url))}" muted preload="metadata"></video>`
           }
           <button type="button" data-rm-med="${esc(m.id)}" aria-label="Lepas media">&times;</button>
@@ -1439,7 +1435,7 @@
     const modal = document.getElementById('importer-modal');
     const body = document.getElementById('importer-body');
     body.innerHTML = `<p style="color:var(--ink-secondary);">Memindai folder lokal...</p>`;
-    modal.hidden = false;
+    showModal(modal);
     try {
       const res = await api('/api/importer/scan');
       if (!res.exists) {
@@ -1497,7 +1493,7 @@
           .map(
             (m) => `<button type="button" class="media-card" style="cursor:pointer;text-align:left;padding:0;font-family:inherit;" data-pick-med="${esc(m.id)}">
               <div class="media-thumb-box">
-                ${m.mediaKind === 'image' ? `<img src="${esc(safeUrl(m.url))}" alt="" />` : `<video src="${esc(safeUrl(m.url))}" muted></video>`}
+                ${m.mediaKind === 'image' ? `<img src="${esc(safeUrl(m.url))}" alt="${esc(m.originalName || 'Media dari pustaka')}" />` : `<video src="${esc(safeUrl(m.url))}" muted aria-label="${esc(m.originalName || 'Video dari pustaka')}"></video>`}
               </div>
               <div class="media-info"><div class="media-name">${esc(m.originalName)}</div></div>
             </button>`
@@ -1516,7 +1512,7 @@
         })
       );
     }
-    modal.hidden = false;
+    showModal(modal);
   }
 
   function openChannelModal(channelId) {
@@ -1657,7 +1653,7 @@
       }
     });
 
-    modal.hidden = false;
+    showModal(modal);
   }
 
   function openMetricsModal(targetId) {
@@ -1703,7 +1699,7 @@
         toast(err.message, 'error');
       }
     });
-    modal.hidden = false;
+    showModal(modal);
   }
 
   /* ================== WIRE GLOBAL EVENTS ================== */
@@ -1719,15 +1715,6 @@
       try {
         const res = await api('/api/scheduler/tick', { method: 'POST' });
         toast(res.processed ? `${res.processed} jadwal jatuh tempo diproses.` : 'Tidak ada jadwal yang jatuh tempo saat ini.', 'info');
-        await refreshAll();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-    document.getElementById('btn-clear-demo').addEventListener('click', async () => {
-      try {
-        const res = await api('/api/demo', { method: 'DELETE' });
-        toast(`${res.deletedPosts} draft [CONTOH] dihapus.`, 'success');
         await refreshAll();
       } catch (err) {
         toast(err.message, 'error');
@@ -1762,7 +1749,7 @@
 
     // Composer bindings
     document.getElementById('btn-close-composer').addEventListener('click', () => {
-      document.getElementById('composer-modal').hidden = true;
+      hideModal(document.getElementById('composer-modal'));
     });
     document.getElementById('btn-select-all-channels').addEventListener('click', () => {
       state.composer.selectedChannelIds = state.channels.filter(c=>c.active).map((c) => c.id);
@@ -1831,19 +1818,35 @@
 
     document.querySelectorAll('[data-close-modal]').forEach((btn) =>
       btn.addEventListener('click', () => {
-        document.getElementById(btn.getAttribute('data-close-modal')).hidden = true;
+        hideModal(document.getElementById(btn.getAttribute('data-close-modal')));
       })
     );
 
     // Close modals on Escape or backdrop click
     document.querySelectorAll('.modal-backdrop').forEach((bd) =>
       bd.addEventListener('click', (e) => {
-        if (e.target === bd) bd.hidden = true;
+        if (e.target === bd) hideModal(bd);
       })
     );
     window.addEventListener('keydown', (e) => {
+      const modal = [...document.querySelectorAll('.modal-backdrop')].find((m) => !m.hidden);
+      if (!modal) return;
       if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-backdrop').forEach((m) => (m.hidden = true));
+        hideModal(modal);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = [...modal.querySelectorAll('button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => !el.disabled && el.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     });
   }

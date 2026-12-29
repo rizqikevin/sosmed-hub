@@ -1,0 +1,143 @@
+'use strict';
+
+const http = require('node:http');
+const path = require('node:path');
+const { URL } = require('node:url');
+const express = require('express');
+
+const { createAuth } = require('../lib/auth');
+const { getConfig, utcToLocalParts, nowUtcIso } = require('../lib/config');
+const { openDatabase } = require('../lib/db');
+const { runDueTick } = require('../lib/scheduler');
+const { metaConnect } = require('../lib/meta-connect');
+const { handleError, sendError } = require('./http');
+const registerChannels = require('./routes/channels');
+const registerPosts = require('./routes/posts');
+const registerTargets = require('./routes/targets');
+const registerMedia = require('./routes/media');
+const registerWorkspace = require('./routes/workspace');
+
+function createApp(overrides = {}) {
+  const config = getConfig(overrides);
+  const {
+    GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET,
+    META_VAULT_KEY,
+    META_APP_ID,
+    META_APP_SECRET,
+    THREADS_APP_ID,
+    THREADS_APP_SECRET,
+    META_CONFIG_ID,
+    ...env
+  } = overrides.env || process.env;
+  const db = openDatabase(config);
+  const meta = metaConnect(db, config, {
+    META_VAULT_KEY,
+    META_APP_ID,
+    META_APP_SECRET,
+    THREADS_APP_ID,
+    THREADS_APP_SECRET,
+    META_CONFIG_ID,
+  }, overrides.metaFetch);
+  config.meta = meta;
+
+  const app = express();
+  const router = express.Router();
+  const authorize = createAuth({ GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET }, overrides.googleFetch);
+
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'X-Frame-Options': 'DENY',
+    });
+    next();
+  });
+  app.use(async (req, res, next) => {
+    const url = new URL(req.originalUrl || req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    res.locals.url = url;
+    try {
+      if (await authorize(req, res, url)) next();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  meta.registerRoutes(router);
+  registerWorkspace(router, { db, config, env, meta });
+  registerChannels(router, { db, config, env });
+  registerPosts(router, { db, config, env, fetchImpl: overrides.fetchImpl });
+  registerTargets(router, { db, config, env, fetchImpl: overrides.fetchImpl });
+  registerMedia(router, { db, config, env });
+  app.use(router);
+
+  app.use(express.static(config.publicDir, {
+    index: 'index.html',
+    fallthrough: true,
+    setHeaders(res) {
+      res.set({
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'same-origin',
+        'Cache-Control': 'private, no-store',
+      });
+    },
+  }));
+  app.use((req, res) => {
+    if (req.path === '/api' || req.path.startsWith('/api/') || req.path.startsWith('/auth/meta/')) {
+      return sendError(res, 404, `Endpoint tidak ditemukan: ${req.method} ${req.path}`);
+    }
+    return res.sendFile(path.join(config.publicDir, 'index.html'));
+  });
+  app.use(handleError);
+
+  const server = http.createServer(app);
+  let timer = null;
+  function startScheduler() {
+    if (timer) return;
+    timer = setInterval(() => {
+      runDueTick(db, config, { env, fetchImpl: overrides.fetchImpl }).catch((error) =>
+        console.error('[Scheduler Tick Error]', error)
+      );
+    }, config.schedulerIntervalMs);
+    timer.unref?.();
+  }
+
+  function stop() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    return new Promise((resolve) => {
+      if (!server.listening) {
+        try { db.close(); } catch { /* noop */ }
+        resolve();
+        return;
+      }
+      server.close(() => {
+        try { db.close(); } catch { /* noop */ }
+        resolve();
+      });
+    });
+  }
+
+  return { server, app, db, config, startScheduler, stop };
+}
+
+if (require.main === module) {
+  const app = createApp();
+  app.server.listen(app.config.port, app.config.host, () => {
+    app.startScheduler();
+    console.log(
+      `SosmedHub berjalan di http://localhost:${app.config.port} | TZ: ${app.config.tzLabel} | Mode: ${app.config.livePublishEnabled ? 'LIVE GUARD AKTIF' : 'SAFE DRY-RUN'}`
+    );
+  });
+  const shutdown = () => {
+    app.stop().then(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+module.exports = { createApp };

@@ -15,7 +15,8 @@ Aplikasi lokal pengelolaan & penjadwalan akun media sosial lintas platform yang 
 
 ## Persyaratan
 
-- Node.js `>= 22.5.0` (diuji pada `v26.10.0` dengan `node:sqlite` bawaan — **0 external npm dependencies**).
+- Node.js `>= 22.5.0` (diuji pada `v26.10.0` dengan `node:sqlite` bawaan).
+- Backend memakai Express 5 untuk routing, middleware, static files, dan error handling.
 - Opsional: `ffmpeg`/`ffprobe` untuk deteksi otomatis resolusi dan durasi video.
 
 ## Cara Menjalankan
@@ -28,6 +29,10 @@ npm start
 Siapkan `.env` dari `.env.example` tanpa menimpa konfigurasi lama. Isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` untuk klien web khusus SosmedHub. Daftarkan callback `https://sosmedhub.rizqikevin.my.id/auth/google/callback` di Google Cloud. Mulai ulang setelah konfigurasi berubah.
 
 Buka https://sosmedhub.rizqikevin.my.id melalui tunnel ke port 4310. Hanya akun pemilik terverifikasi di `lib/auth.js` yang dapat masuk. Sesi berakhir setelah 12 jam, saat keluar, atau ketika server dimulai ulang. Semua API internal memerlukan sesi, termasuk health dan ekspor. URL media bertanda tangan tetap tersedia hingga kedaluwarsa.
+
+## Struktur Backend
+
+Backend Express berada di `backend/`: `app.js` sebagai entrypoint, `routes/` untuk domain HTTP, dan `http.js` untuk response/error middleware. Modul domain di `lib/` tidak bergantung pada framework.
 
 ## Menjalankan Uji Invariant
 

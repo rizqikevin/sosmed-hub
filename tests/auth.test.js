@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {createApp}=require('../server');
+const {createApp}=require('../backend/app');
 const {origin,owner,fakeGoogle,callback,session}=require('./google-helper');
 async function setup(t,profile) {
   const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'hub-auth-'));

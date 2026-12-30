@@ -18,5 +18,16 @@ window.ICONS = {
 };
 
 window.platformDotStyle = function platformDotStyle(color) {
-  return `background:${String(color || '#444').replace(/[^#a-zA-Z0-9(),.\s]/g, '')}`;
+  const raw = String(color || '').trim();
+  const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) ? raw : '#444444';
+  const expanded = hex.length === 4
+    ? hex.slice(1).split('').map((char) => char + char).join('')
+    : hex.slice(1);
+  const [r, g, b] = [0, 2, 4].map((index) => parseInt(expanded.slice(index, index + 2), 16) / 255);
+  const luminance = [r, g, b].map((value) => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const darkContrast = (luminance + 0.05) / 0.05;
+  const lightContrast = 1.05 / (luminance + 0.05);
+  const foreground = darkContrast >= lightContrast ? '#172126' : '#ffffff';
+  return `background:${hex};color:${foreground}`;
 };

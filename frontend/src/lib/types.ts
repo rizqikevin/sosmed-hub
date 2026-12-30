@@ -163,6 +163,7 @@ export type Bootstrap = {
   tzLabel: string
   tzOffsetMinutes: number
   livePublishEnabled: boolean
+  aiSetupHint: string | null
   channels: Channel[]
   platforms: Platform[]
   posts: Post[]
@@ -183,6 +184,8 @@ export type ComposerForm = {
   pillar: string
   caption: string
   firstComment: string
+  aiPrompt: string
+  aiTone: "personal" | "company"
   scheduledLocal: string
   channelIds: string[]
   mediaIds: string[]

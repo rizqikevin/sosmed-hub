@@ -71,6 +71,8 @@ export function App() {
     setComposerOpen,
     composerBusy,
     composerError,
+    aiBusy,
+    aiError,
     reschedulingTargetId,
     rescheduleError,
     composer,
@@ -88,6 +90,7 @@ export function App() {
     openComposer,
     openComposerForPost,
     updateComposer,
+    generateComposerContent,
     rescheduleTarget,
     saveComposer,
     uploadMediaFiles,
@@ -513,6 +516,9 @@ export function App() {
         composer={composer}
         composerError={composerError}
         composerBusy={composerBusy}
+        aiBusy={aiBusy}
+        aiError={aiError}
+        generateComposerContent={generateComposerContent}
         updateComposer={updateComposer}
         saveComposer={saveComposer}
         channelDialogOpen={channelDialogOpen}

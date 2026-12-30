@@ -161,7 +161,7 @@
 
           <div class="override-bar" id="composer-override-tabs" role="tablist" aria-label="Editor caption global atau per platform"></div>
 
-          <div class="field">
+          <div class="field" id="composer-caption-panel" role="tabpanel" aria-labelledby="composer-tab-global">
             <div class="field-head">
               <label class="field-label" for="composer-caption" id="composer-caption-label">Caption Global</label>
               <div class="counter-strip" id="composer-counters"></div>
@@ -171,6 +171,30 @@
               Sedang mengedit versi khusus channel ini. Kosongkan untuk kembali memakai Caption Global.
             </div>
           </div>
+
+          <fieldset class="composer-ai panel-card" id="composer-ai" aria-labelledby="composer-ai-heading">
+            <div class="field-head">
+              <div>
+                <span class="field-label" id="composer-ai-heading">Buat dengan AI</span>
+                <p class="field-help" id="composer-ai-help"></p>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-quiet" id="btn-ai-improve" disabled>Perbaiki caption</button>
+                <button type="button" class="btn btn-primary" id="btn-ai-generate">Buat konten</button>
+              </div>
+            </div>
+            <label class="sr-only" for="composer-ai-prompt">Topik atau brief untuk AI</label>
+            <textarea id="composer-ai-prompt" class="textarea" rows="2" maxlength="4000" placeholder="Contoh: edukasi cara merawat baterai laptop untuk mahasiswa"></textarea>
+            <div class="composer-ai-options">
+              <label class="field-label" for="composer-ai-tone">Nada</label>
+              <select id="composer-ai-tone" class="input">
+                <option value="personal">Personal & natural</option>
+                <option value="company">Brand / perusahaan</option>
+              </select>
+            </div>
+            <p class="field-help" id="composer-ai-status" role="status" aria-live="polite" hidden></p>
+            <p class="field-help composer-ai-error" id="composer-ai-error" role="alert" hidden></p>
+          </fieldset>
 
           <div class="field">
             <label class="field-label" for="composer-first-comment">Komentar Pertama / Auto-Plug (Opsional)</label>
@@ -275,6 +299,30 @@
         <button type="button" class="btn-close" data-close-modal="metrics-modal" aria-label="Tutup">&times;</button>
       </div>
       <div class="modal-body" id="metrics-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Reschedule Modal -->
+  <div class="modal-backdrop" id="reschedule-modal" role="dialog" aria-modal="true" aria-labelledby="reschedule-heading" hidden>
+    <div class="modal-sheet modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="reschedule-heading">Pindah Jadwal</h2>
+          <p class="modal-sub" id="reschedule-description">Pilih waktu baru untuk postingan ini.</p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-reschedule" aria-label="Tutup">&times;</button>
+      </div>
+      <form class="modal-body" id="reschedule-form">
+        <div class="field">
+          <label class="field-label" for="reschedule-datetime">Tanggal dan waktu baru</label>
+          <input type="datetime-local" id="reschedule-datetime" class="input mono" required />
+        </div>
+        <p class="field-help" id="reschedule-error" role="alert" hidden></p>
+        <div class="footer-right">
+          <button type="button" class="btn btn-quiet" id="btn-cancel-reschedule">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit-reschedule">Simpan jadwal</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -9,6 +9,22 @@ export default defineConfig({
   build: {
     outDir: "../public/react",
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-vendor",
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: "ui-vendor",
+              test: /[\\/]node_modules[\\/](@base-ui|lucide-react|class-variance-authority)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
   plugins: [react(), tailwindcss()],
   resolve: {

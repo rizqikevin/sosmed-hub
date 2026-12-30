@@ -36,6 +36,9 @@ type AppDialogsProps = {
   composer: ComposerForm
   composerError: string | null
   composerBusy: boolean
+  aiBusy: boolean
+  aiError: string | null
+  generateComposerContent: (mode?: "generate" | "improve") => void
   updateComposer: <K extends keyof ComposerForm>(
     field: K,
     value: ComposerForm[K]
@@ -79,6 +82,9 @@ export function AppDialogs({
   composer,
   composerError,
   composerBusy,
+  aiBusy,
+  aiError,
+  generateComposerContent,
   updateComposer,
   saveComposer,
   channelDialogOpen,
@@ -105,6 +111,9 @@ export function AppDialogs({
         composer={composer}
         composerError={composerError}
         composerBusy={composerBusy}
+        aiBusy={aiBusy}
+        aiError={aiError}
+        generateComposerContent={generateComposerContent}
         updateComposer={updateComposer}
         saveComposer={saveComposer}
       />
@@ -137,6 +146,9 @@ type ComposerDialogProps = Pick<
   | "composer"
   | "composerError"
   | "composerBusy"
+  | "aiBusy"
+  | "aiError"
+  | "generateComposerContent"
   | "updateComposer"
   | "saveComposer"
 > & {
@@ -152,6 +164,9 @@ function ComposerDialog({
   composer,
   composerError,
   composerBusy,
+  aiBusy,
+  aiError,
+  generateComposerContent,
   updateComposer,
   saveComposer,
 }: ComposerDialogProps) {
@@ -240,6 +255,38 @@ function ComposerDialog({
               </Select>
             </div>
           </div>
+
+          <fieldset disabled={Boolean(data?.aiSetupHint)} aria-label="Buat dengan AI" className="min-w-0 grid gap-2 rounded-lg border bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label htmlFor="react-composer-ai-prompt">Buat dengan AI</Label>
+                <p className="mt-1 text-xs text-muted-foreground">{data?.aiSetupHint || "Tulis topik atau brief. Hasil masuk ke Composer dan tetap bisa diedit."}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => generateComposerContent("generate")} disabled={aiBusy}>
+                  {aiBusy ? "Membuat…" : "Buat konten"}
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => generateComposerContent("improve")} disabled={aiBusy || !composer.caption.trim()}>
+                  Perbaiki caption
+                </Button>
+              </div>
+            </div>
+            <Textarea
+              id="react-composer-ai-prompt"
+              value={composer.aiPrompt}
+              onChange={(event) => updateComposer("aiPrompt", event.target.value)}
+              placeholder="Contoh: edukasi cara merawat baterai laptop untuk mahasiswa"
+              rows={2}
+            />
+            <div className="flex items-center gap-2">
+              <Label htmlFor="react-composer-ai-tone" className="text-xs">Nada</Label>
+              <select id="react-composer-ai-tone" className="h-8 rounded-md border bg-background px-2 text-xs" value={composer.aiTone} onChange={(event) => updateComposer("aiTone", event.target.value as "personal" | "company")}>
+                <option value="personal">Personal & natural</option>
+                <option value="company">Brand / perusahaan</option>
+              </select>
+            </div>
+            {aiError && <p className="text-xs text-destructive" role="alert">{aiError}</p>}
+          </fieldset>
 
           <div className="grid gap-2">
             <Label htmlFor="react-composer-caption">Caption global</Label>

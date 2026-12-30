@@ -2,6 +2,7 @@
 
 const { nowUtcIso, utcToLocalParts } = require('../../lib/config');
 const { listPlatforms } = require('../../lib/platforms');
+const { aiSetupHint } = require('../ai');
 const { scanReadyBundles, readSafeBundle } = require('../../lib/importer');
 const { exportTargetsCsv, exportWorkspaceJson, importWorkspaceJson } = require('../../lib/export');
 const { buildRuntimeSummary, formatChannel, buildAnalytics, loadDemoDrafts } = require('../workspace');
@@ -36,6 +37,7 @@ module.exports = function registerWorkspace(router, { db, config, env, meta }) {
       tzOffsetMinutes: config.tzOffsetMinutes,
       livePublishEnabled: config.livePublishEnabled,
       runtime: buildRuntimeSummary(config, env),
+      aiSetupHint: aiSetupHint(config.ai),
       importBaseDir: config.importBaseDir,
       nowLocal: utcToLocalParts(new Date(), config.tzOffsetMinutes),
       meta: meta.status(),

@@ -12,6 +12,43 @@
     failed: 'Gagal',
   };
 
+  const COMPOSER_DRAFT_KEY = 'sosmedhub_composer_draft_v1';
+
+  function readComposerDraft() {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(COMPOSER_DRAFT_KEY) || 'null');
+      return draft && typeof draft === 'object' ? draft : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function persistComposerDraft() {
+    const modal = document.getElementById('composer-modal');
+    if (!modal || modal.hidden || state.composer.editingPostId) return;
+    const draft = {
+      title: document.getElementById('composer-title')?.value || '',
+      pillar: document.getElementById('composer-pillar')?.value || 'Umum',
+      caption: getGlobalCaption(),
+      firstComment: document.getElementById('composer-first-comment')?.value || '',
+      scheduledLocal: document.getElementById('composer-schedule-dt')?.value || '',
+      aiPrompt: document.getElementById('composer-ai-prompt')?.value || '',
+      aiTone: document.getElementById('composer-ai-tone')?.value || 'personal',
+      selectedChannelIds: [...state.composer.selectedChannelIds],
+      overrides: state.composer.overrides,
+      media: state.composer.media,
+    };
+    try {
+      sessionStorage.setItem(COMPOSER_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Draft persistence is best-effort when browser storage is unavailable.
+    }
+  }
+
+  function clearComposerDraft() {
+    sessionStorage.removeItem(COMPOSER_DRAFT_KEY);
+  }
+
   const state = {
     view: 'calendar',
     tzLabel: 'WIB',
@@ -180,6 +217,8 @@
     state.livePublishEnabled = boot.livePublishEnabled;
     state.meta = boot.meta;
     state.runtime = boot.runtime || null;
+    document.getElementById('composer-ai-help').textContent = boot.aiSetupHint || 'Tulis topik atau brief. Hasil masuk ke Composer dan tetap bisa diedit.';
+    document.getElementById('composer-ai').disabled = Boolean(boot.aiSetupHint);
     state.platforms = boot.platforms;
     state.channels = boot.channels;
     state.analytics = boot.analytics;
@@ -204,7 +243,7 @@
     const modeLabel = document.getElementById('mode-label');
     if (state.livePublishEnabled) {
       modeEl.classList.add('live');
-      modeLabel.textContent = 'Live Guard Aktif';
+      modeLabel.textContent = state.channels.some(c=>c.active && c.effectiveMode==='live') ? 'Live aktif' : 'Belum ada akun live';
     } else {
       modeEl.classList.remove('live');
       modeLabel.textContent = 'Simulasi Aman';
@@ -364,18 +403,23 @@
         const evHtml = dayEvents
           .map(({ post, target, timeKey }) => {
             const label = post.title || target.effectiveCaption || '(Tanpa judul)';
-            return `<button type="button" draggable="${target.status !== 'published' ? 'true' : 'false'}"
-              class="cal-event ${esc(target.status)}"
-              style="--ev-color:${esc(target.color)}"
-              data-post-id="${esc(post.id)}"
-              data-target-id="${esc(target.id)}"
-              title="${esc(target.channelName)} · ${esc(timeKey)} ${esc(state.tzLabel)} (${esc(deliveryLabel(target))})">
-              <span class="cal-event-top">
-                <span class="plat-badge plat-badge-sm" style="${window.platformDotStyle(target.color)}">${esc(target.shortLabel)}</span>
-                <span>${esc(timeKey)}</span>
-              </span>
-              <span class="cal-event-title">${esc(label)}</span>
-            </button>`;
+            return `<div class="cal-event-wrap">
+              <button type="button" draggable="${target.status !== 'published' ? 'true' : 'false'}"
+                class="cal-event ${esc(target.status)}"
+                style="--ev-color:${esc(target.color)}"
+                data-post-id="${esc(post.id)}"
+                data-target-id="${esc(target.id)}"
+                title="${esc(target.channelName)} · ${esc(timeKey)} ${esc(state.tzLabel)} (${esc(deliveryLabel(target))})">
+                <span class="cal-event-top">
+                  <span class="plat-badge plat-badge-sm" style="${window.platformDotStyle(target.color)}">${esc(target.shortLabel)}</span>
+                  <span>${esc(timeKey)}</span>
+                </span>
+                <span class="cal-event-title">${esc(label)}</span>
+              </button>
+              ${target.status !== 'published' && target.status !== 'publishing'
+                ? `<button type="button" class="cal-reschedule-btn" data-reschedule-target="${esc(target.id)}" aria-label="Pindah jadwal ${esc(label)}">Pindah</button>`
+                : ''}
+            </div>`;
           })
           .join('');
         return `<div class="cal-cell ${c.inMonth ? '' : 'muted'} ${c.key === todayKey ? 'today' : ''}" data-drop-date="${esc(c.key)}">
@@ -446,6 +490,9 @@
         e.dataTransfer.effectAllowed = 'move';
       });
     });
+    root.querySelectorAll('[data-reschedule-target]').forEach((button) => {
+      button.addEventListener('click', () => openRescheduleModal(button.getAttribute('data-reschedule-target')));
+    });
 
     root.querySelectorAll('[data-drop-date]').forEach((cell) => {
       cell.addEventListener('dragover', (e) => {
@@ -471,6 +518,56 @@
         }
       });
     });
+  }
+
+  function openRescheduleModal(targetId) {
+    let found = null;
+    for (const post of state.posts) {
+      const target = post.targets.find((item) => item.id === targetId);
+      if (target) {
+        found = { post, target };
+        break;
+      }
+    }
+    if (!found) return;
+    const modal = document.getElementById('reschedule-modal');
+    const input = document.getElementById('reschedule-datetime');
+    const error = document.getElementById('reschedule-error');
+    const submit = document.getElementById('btn-submit-reschedule');
+    const current = found.target.scheduledLocal?.isoLocal || '';
+    document.getElementById('reschedule-description').textContent = `${found.post.title || '(Tanpa judul)'} · ${found.target.channelName}`;
+    input.value = current;
+    error.hidden = true;
+    error.textContent = '';
+    modal.dataset.targetId = targetId;
+    submit.disabled = false;
+    showModal(modal);
+    input.focus();
+  }
+
+  async function submitReschedule(event) {
+    event.preventDefault();
+    const modal = document.getElementById('reschedule-modal');
+    const input = document.getElementById('reschedule-datetime');
+    const error = document.getElementById('reschedule-error');
+    const submit = document.getElementById('btn-submit-reschedule');
+    const targetId = modal.dataset.targetId;
+    if (!targetId || !input.value) return;
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      const result = await api(`/api/targets/${encodeURIComponent(targetId)}/reschedule`, {
+        method: 'PUT',
+        json: { scheduledLocal: input.value },
+      });
+      hideModal(modal);
+      toast(`Jadwal dipindahkan ke ${result.scheduledLocal.dateKey} ${result.scheduledLocal.timeKey} (${state.tzLabel}).`, 'success');
+      await refreshAll();
+    } catch (err) {
+      error.hidden = false;
+      error.textContent = err.message || 'Jadwal gagal dipindahkan.';
+      submit.disabled = false;
+    }
   }
 
   function shiftCalendar(dir) {
@@ -539,9 +636,9 @@
                 const modeTag = target.status === 'published' ? ` · ${target.publishMode.toUpperCase()}` : '';
                 return `<article class="post-card">
                   <div class="post-card-head">
-                    <span class="inline-actions" style="gap:6px;">
+                    <span class="inline-actions inline-actions-tight">
                       <span class="plat-badge plat-badge-sm" style="${window.platformDotStyle(target.color)}">${esc(target.shortLabel)}</span>
-                      <strong style="font-size:12px;">${esc(target.channelName)}</strong>
+                      <strong class="channel-card-channel-name">${esc(target.channelName)}</strong>
                     </span>
                     <span class="status-pill ${col.cls}">${esc(deliveryLabel(target))}</span>
                   </div>
@@ -572,7 +669,7 @@
                 </article>`;
               })
               .join('')
-          : `<p style="font-size:12px;color:var(--ink-muted);margin:6px 4px;">Tidak ada item.</p>`;
+          : `<p class="empty-inline">Tidak ada item.</p>`;
         return `<div class="kanban-col">
           <div class="kanban-col-head">
             <span>${col.label}</span>
@@ -590,9 +687,9 @@
 
     root.innerHTML = `
       <div class="toolbar-card">
-        <div class="toolbar-group" style="flex:1;min-width:220px;">
-          <input type="search" id="queue-search" class="input" style="max-width:300px;" placeholder="Cari judul, caption, pilar..." value="${esc(state.queueSearch)}" />
-          <select id="queue-channel-filter" class="input" style="max-width:200px;">${chOpts}</select>
+        <div class="toolbar-group queue-toolbar-group">
+          <input type="search" id="queue-search" class="input queue-search-input" placeholder="Cari judul, caption, pilar..." value="${esc(state.queueSearch)}" />
+          <select id="queue-channel-filter" class="input queue-channel-filter">${chOpts}</select>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="queue-new-btn">+ Buat Postingan</button>
       </div>
@@ -689,7 +786,7 @@
                   <div class="media-name" title="${esc(m.originalName)}">${esc(m.originalName)}</div>
                   <div class="media-meta">${esc(dim)}${esc(dur)} · ${esc(formatBytes(m.sizeBytes))}</div>
                   <div class="media-meta">Dipakai: ${m.usageCount} post</div>
-                  <div style="margin-top:4px;display:flex;justify-content:space-between;align-items:center;">
+                  <div class="media-card-actions">
                     <button type="button" class="link-quiet" data-use-media="${esc(m.id)}">Pakai di Post</button>
                     <button type="button" class="btn btn-danger-quiet btn-sm" data-del-media="${esc(m.id)}" aria-label="Hapus media">${window.ICONS.trash}</button>
                   </div>
@@ -706,10 +803,10 @@
     root.innerHTML = `
       <div class="upload-dropzone" id="media-dropzone">
         <div>
-          <strong style="font-size:14.5px;display:block;">Seret file ke sini atau unggah dari Mac</strong>
-          <span style="font-size:12.5px;color:var(--ink-secondary);">PNG, JPG, WebP, GIF, MP4, MOV · diverifikasi magic-byte · maks 50 MB per file.</span>
+          <strong class="media-upload-title">Seret file ke sini atau unggah dari Mac</strong>
+          <span class="media-upload-subtitle">PNG, JPG, WebP, GIF, MP4, MOV · diverifikasi magic-byte · maks 50 MB per file.</span>
         </div>
-        <label class="btn btn-primary" style="cursor:pointer;">
+        <label class="btn btn-primary upload-label">
           <span>${window.ICONS.upload}</span>
           <span>Pilih File</span>
           <input type="file" id="media-page-upload" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime" multiple hidden />
@@ -859,11 +956,11 @@
                 <button type="button" data-del-slot="${esc(s.id)}" aria-label="Hapus slot">&times;</button></span>`
               )
               .join('')
-          : `<span style="font-size:12px;color:var(--ink-muted);">Belum ada slot mingguan.</span>`;
+          : `<span class="slots-empty">Belum ada slot mingguan.</span>`;
         return `<article class="channel-card">
           <div class="channel-card-top">
             <span class="plat-badge" style="width:36px;height:36px;font-size:12px;${window.platformDotStyle(c.color)}">${esc(c.shortLabel)}</span>
-            <div style="min-width:0;flex:1;">
+            <div class="channel-card-identity">
               <h3 class="channel-card-title">${esc(c.name)}</h3>
               <p class="channel-card-handle">${esc(c.handle || c.platformLabel)} · ${esc(c.brandGroup)}</p>
             </div>
@@ -876,7 +973,7 @@
             <div><strong>${c.counts.published}</strong><span>Terbit</span></div>
           </div>
 
-          <div style="font-size:12px;color:var(--ink-secondary);line-height:1.4;">
+          <div class="channel-api-status">
             <strong>Status API:</strong> ${esc(c.effectiveReason)}
             ${
               c.envTokenKey === "META_OAUTH" ? (c.tokenConfigured ? `<br><button class="btn btn-danger-quiet btn-sm" data-disconnect="${esc(c.id)}">Putuskan koneksi</button>` : "") : c.envTokenKey
@@ -886,13 +983,13 @@
           </div>
 
           <div>
-            <div class="field-head" style="margin-bottom:6px;">
+            <div class="field-head field-head-spaced">
               <span class="field-label">Slot Antrean (${esc(state.tzLabel)})</span>
             </div>
             <div class="slots-list">${slotsHtml}</div>
           </div>
 
-          <div style="display:flex;gap:8px;margin-top:auto;padding-top:6px;border-top:1px solid var(--line);">
+          <div class="channel-card-actions">
             <button type="button" class="btn btn-quiet btn-sm" data-edit-ch="${esc(c.id)}">Atur Akun &amp; Slot</button>
             <button type="button" class="btn btn-quiet btn-sm" data-compose-ch="${esc(c.id)}">Buat Post</button>
           </div>
@@ -910,14 +1007,14 @@
     ].join('');
 
     root.innerHTML = `
-      <div class="toolbar-card" style="flex-direction:column;align-items:stretch;gap:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div style="font-size:13px;color:var(--ink-secondary);">
+      <div class="toolbar-card channels-toolbar">
+        <div class="channels-toolbar-head">
+          <div class="channels-notice">
             Token OAuth dienkripsi di server. Gunakan channel LIVE untuk publikasi langsung.
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-add-channel">+ Tambah Channel</button>
         </div>
-        <div class="slots-list" style="gap:6px;">${rtPills}</div>
+        <div class="slots-list slots-list-tight">${rtPills}</div>
       </div>
       ${metaPanel()}
       <div class="channels-grid">${cardsHtml}</div>
@@ -968,7 +1065,7 @@
       ? a.byPlatform
           .map(
             (r) => `<tr>
-              <td><span class="inline-actions" style="gap:6px;"><span class="plat-badge plat-badge-sm" style="${window.platformDotStyle(r.color)}">${esc(getPlatformSpec(r.platform).shortLabel)}</span>${esc(r.label)}</span></td>
+              <td><span class="inline-actions inline-actions-tight"><span class="plat-badge plat-badge-sm" style="${window.platformDotStyle(r.color)}">${esc(getPlatformSpec(r.platform).shortLabel)}</span>${esc(r.label)}</span></td>
               <td class="num">${r.draft}</td>
               <td class="num">${r.scheduled}</td>
               <td class="num">${r.published}</td>
@@ -977,21 +1074,21 @@
             </tr>`
           )
           .join('')
-      : `<tr><td colspan="6" style="color:var(--ink-muted);">Belum ada data platform.</td></tr>`;
+      : `<tr><td colspan="6" class="table-empty">Belum ada data platform.</td></tr>`;
 
     const logsHtml = state.logs.length
       ? state.logs
           .map(
             (l) => `<tr>
-              <td class="mono" style="white-space:nowrap;">${esc(l.createdLocal ? `${l.createdLocal.dateKey} ${l.createdLocal.timeKey}` : l.createdAt)}</td>
+              <td class="mono nowrap">${esc(l.createdLocal ? `${l.createdLocal.dateKey} ${l.createdLocal.timeKey}` : l.createdAt)}</td>
               <td class="mono">${esc(l.platform)}</td>
               <td><span class="status-pill ${l.status === 'published' ? 'status-published' : 'status-failed'}">${esc(l.mode)}</span></td>
-              <td class="mono" style="color:var(--ink-muted);">${esc(l.payloadHash || '—')}</td>
+              <td class="mono muted-text">${esc(l.payloadHash || '—')}</td>
               <td>${esc(l.message)}</td>
             </tr>`
           )
           .join('')
-      : `<tr><td colspan="5" style="color:var(--ink-muted);">Belum ada log eksekusi. Jalankan Dry-Run atau jadwalkan postingan.</td></tr>`;
+      : `<tr><td colspan="5" class="table-empty">Belum ada log eksekusi. Jalankan Dry-Run atau jadwalkan postingan.</td></tr>`;
 
     root.innerHTML = `
       <div class="kpi-row">
@@ -1056,6 +1153,8 @@
     const capEl = document.getElementById('composer-caption');
     const fcEl = document.getElementById('composer-first-comment');
     const dtEl = document.getElementById('composer-schedule-dt');
+    const aiPromptEl = document.getElementById('composer-ai-prompt');
+    const aiStatusEl = document.getElementById('composer-ai-status');
 
     state.composer = {
       editingPostId: null,
@@ -1093,25 +1192,35 @@
       document.getElementById('btn-composer-delete').hidden = false;
       document.getElementById('btn-composer-duplicate').hidden = false;
     } else {
-      titleEl.value = importedBundle?.title || '';
-      pillarEl.value = 'Edukasi Teknologi';
-      capEl.value = importedBundle?.caption || '';
-      fcEl.value = '';
-      if (importedBundle?.media?.length) {
-        state.composer.media = [...importedBundle.media];
+      const savedDraft = !importedBundle && !channelId ? readComposerDraft() : null;
+      titleEl.value = savedDraft?.title || importedBundle?.title || '';
+      pillarEl.value = savedDraft?.pillar || 'Edukasi Teknologi';
+      capEl.value = savedDraft?.caption || importedBundle?.caption || '';
+      fcEl.value = savedDraft?.firstComment || '';
+      dtEl.value = savedDraft?.scheduledLocal || defaultNextLocalDatetime(presetDate);
+      aiPromptEl.value = savedDraft?.aiPrompt || '';
+      if (savedDraft?.aiTone) document.getElementById('composer-ai-tone').value = savedDraft.aiTone;
+      if (savedDraft?.overrides && typeof savedDraft.overrides === 'object') state.composer.overrides = savedDraft.overrides;
+      if (Array.isArray(savedDraft?.media)) state.composer.media = savedDraft.media;
+      if (importedBundle?.media?.length) state.composer.media = [...importedBundle.media];
+      if (Array.isArray(savedDraft?.selectedChannelIds)) state.composer.selectedChannelIds = savedDraft.selectedChannelIds.filter((id) => state.channels.some((channel) => channel.id === id));
+      if (!state.composer.selectedChannelIds.length) {
+        if (channelId) state.composer.selectedChannelIds = [channelId];
+        else if (state.channels.some(c=>c.active)) state.composer.selectedChannelIds = [(state.channels.find(c=>c.active && c.effectiveMode==="live") || state.channels.find(c=>c.active)).id];
       }
-      dtEl.value = defaultNextLocalDatetime(presetDate);
-      if (channelId) {
-        state.composer.selectedChannelIds = [channelId];
-      } else if (state.channels.some(c=>c.active)) {
-        state.composer.selectedChannelIds = [(state.channels.find(c=>c.active && c.effectiveMode==="live") || state.channels.find(c=>c.active)).id];
-      }
-      document.getElementById('composer-heading').textContent = importedBundle ? 'Draft dari Siap Upload' : 'Buat Postingan Baru';
+      document.getElementById('composer-heading').textContent = importedBundle ? 'Draft dari Siap Upload' : savedDraft ? 'Lanjutkan Draft' : 'Buat Postingan Baru';
       document.getElementById('btn-composer-delete').hidden = true;
       document.getElementById('btn-composer-duplicate').hidden = true;
     }
 
     state.composer.activePreviewChannelId = state.composer.selectedChannelIds[0] || state.channels[0]?.id || null;
+    aiPromptEl.value = '';
+    aiStatusEl.hidden = true;
+    aiStatusEl.textContent = '';
+    const aiErrorEl = document.getElementById('composer-ai-error');
+    aiErrorEl.hidden = true;
+    aiErrorEl.textContent = '';
+    document.getElementById('btn-ai-improve').disabled = !capEl.value.trim();
     capEl.dataset.globalCache = capEl.value;
     renderComposerChannels();
     renderComposerOverrideTabs();
@@ -1157,8 +1266,13 @@
         renderComposerOverrideTabs();
         syncCaptionInputFromActiveTab();
         renderComposerValidationAndPreview();
+        persistComposerDraft();
       });
     });
+  }
+
+  function composerTabId(value) {
+    return `composer-tab-${String(value).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   }
 
   function renderComposerOverrideTabs() {
@@ -1166,27 +1280,38 @@
     const selected = state.composer.selectedChannelIds
       .map((id) => state.channels.find((c) => c.id === id))
       .filter(Boolean);
+    const values = ['global', ...selected.map((c) => c.id)];
     const tabs = [
-      `<button type="button" role="tab" class="override-tab ${state.composer.activeOverrideTab === 'global' ? 'active' : ''}" data-ov-tab="global">Caption Global</button>`,
+      `<button type="button" role="tab" id="${composerTabId('global')}" aria-controls="composer-caption-panel" aria-selected="${state.composer.activeOverrideTab === 'global'}" tabindex="${state.composer.activeOverrideTab === 'global' ? '0' : '-1'}" class="override-tab ${state.composer.activeOverrideTab === 'global' ? 'active' : ''}" data-ov-tab="global">Caption Global</button>`,
       ...selected.map((c) => {
+        const active = state.composer.activeOverrideTab === c.id;
         const hasOv = Boolean(state.composer.overrides[c.id]?.caption);
-        return `<button type="button" role="tab" class="override-tab ${state.composer.activeOverrideTab === c.id ? 'active' : ''}" data-ov-tab="${esc(c.id)}">
+        return `<button type="button" role="tab" id="${composerTabId(c.id)}" aria-controls="composer-caption-panel" aria-selected="${active}" tabindex="${active ? '0' : '-1'}" class="override-tab ${active ? 'active' : ''}" data-ov-tab="${esc(c.id)}">
           ${esc(c.shortLabel)}${hasOv ? ' •' : ''}
         </button>`;
       }),
     ];
     bar.innerHTML = tabs.join('');
-    bar.querySelectorAll('[data-ov-tab]').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.composer.activeOverrideTab = b.getAttribute('data-ov-tab');
-        if (state.composer.activeOverrideTab !== 'global') {
-          state.composer.activePreviewChannelId = state.composer.activeOverrideTab;
-        }
-        renderComposerOverrideTabs();
-        syncCaptionInputFromActiveTab();
-        renderComposerValidationAndPreview();
-      })
-    );
+    const activate = (value, focus = false) => {
+      state.composer.activeOverrideTab = value;
+      if (value !== 'global') state.composer.activePreviewChannelId = value;
+      renderComposerOverrideTabs();
+      syncCaptionInputFromActiveTab();
+      renderComposerValidationAndPreview();
+      if (focus) document.getElementById(composerTabId(value))?.focus();
+    };
+    bar.querySelectorAll('[data-ov-tab]').forEach((button) => {
+      button.addEventListener('click', () => activate(button.getAttribute('data-ov-tab')));
+      button.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const current = values.indexOf(button.getAttribute('data-ov-tab'));
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? values.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + values.length) % values.length;
+        activate(values[next], true);
+      });
+    });
+    const panel = document.getElementById('composer-caption-panel');
+    if (panel) panel.setAttribute('aria-labelledby', composerTabId(state.composer.activeOverrideTab));
   }
 
   function syncCaptionInputFromActiveTab() {
@@ -1211,10 +1336,68 @@
     return capEl.dataset.globalCache ?? '';
   }
 
+  async function generateComposerWithAi(mode = 'generate') {
+    const promptEl = document.getElementById('composer-ai-prompt');
+    const statusEl = document.getElementById('composer-ai-status');
+    const errorEl = document.getElementById('composer-ai-error');
+    const generateBtn = document.getElementById('btn-ai-generate');
+    const improveBtn = document.getElementById('btn-ai-improve');
+    const topic = promptEl.value.trim();
+    const currentCaption = getGlobalCaption().trim();
+    if (!topic && !currentCaption) {
+      statusEl.hidden = true;
+      errorEl.hidden = false;
+      errorEl.textContent = 'Isi topik atau caption terlebih dahulu.';
+      return;
+    }
+
+    generateBtn.disabled = true;
+    improveBtn.disabled = true;
+    errorEl.hidden = true;
+    errorEl.textContent = '';
+    statusEl.hidden = false;
+    statusEl.textContent = 'AI sedang menyusun konten...';
+    try {
+      const selected = state.channels.filter((channel) => state.composer.selectedChannelIds.includes(channel.id));
+      const result = await api('/api/ai/generate', {
+        method: 'POST',
+        json: {
+          topic,
+          currentCaption,
+          currentTitle: document.getElementById('composer-title').value.trim(),
+          platform: selected.map((channel) => channel.platformLabel || channel.platform).join(', '),
+          tone: document.getElementById('composer-ai-tone').value,
+          format: mode,
+        },
+      });
+      const hashtags = Array.isArray(result.hashtags)
+        ? result.hashtags.map((tag) => String(tag).trim()).filter(Boolean).map((tag) => tag.startsWith('#') ? tag : `#${tag}`).join(' ')
+        : '';
+      const caption = result.caption ? `${result.caption.trim()}${hashtags ? `\\n\\n${hashtags}` : ''}` : currentCaption;
+      state.composer.activeOverrideTab = 'global';
+      document.getElementById('composer-title').value = result.title || document.getElementById('composer-title').value;
+      document.getElementById('composer-first-comment').value = result.firstComment || document.getElementById('composer-first-comment').value;
+      document.getElementById('composer-caption').dataset.globalCache = caption;
+      renderComposerOverrideTabs();
+      syncCaptionInputFromActiveTab();
+      renderComposerValidationAndPreview();
+      statusEl.textContent = 'Konten AI masuk ke Composer. Periksa dan edit sebelum disimpan.';
+      document.getElementById('btn-ai-improve').disabled = !caption.trim();
+      persistComposerDraft();
+    } catch (err) {
+      statusEl.hidden = true;
+      errorEl.hidden = false;
+      errorEl.textContent = err.message || 'AI gagal membuat konten.';
+    } finally {
+      generateBtn.disabled = false;
+      improveBtn.disabled = !getGlobalCaption().trim();
+    }
+  }
+
   function renderComposerMediaStrip() {
     const strip = document.getElementById('composer-media-strip');
     if (!state.composer.media.length) {
-      strip.innerHTML = `<span style="font-size:12px;color:var(--ink-muted);">Belum ada foto/video terlampir.</span>`;
+      strip.innerHTML = `<span class="slots-empty">Belum ada foto/video terlampir.</span>`;
       return;
     }
     strip.innerHTML = state.composer.media
@@ -1297,7 +1480,7 @@
     if (!selected.length) {
       pTabs.innerHTML = '';
       document.getElementById('composer-preview-stage').innerHTML =
-        `<div class="empty-state" style="padding:24px;"><strong>Pilih akun tujuan</strong>Pratinjau platform akan muncul di sini.</div>`;
+        `<div class="empty-state composer-preview-empty"><strong>Pilih akun tujuan</strong>Pratinjau platform akan muncul di sini.</div>`;
       return;
     }
     if (!selected.some((c) => c.id === state.composer.activePreviewChannelId)) {
@@ -1329,13 +1512,13 @@
         <div class="preview-card-header">
           <span class="preview-avatar" style="${window.platformDotStyle(prevCh.color)}">${esc(prevCh.shortLabel)}</span>
           <div>
-            <div style="font-weight:700;font-size:13px;">${esc(prevCh.handle || prevCh.name)}</div>
-            <div style="font-size:11px;color:var(--ink-muted);">${esc(prevCh.platformLabel)} · ${esc(document.getElementById('composer-schedule-dt').value.replace('T', ' ') || 'Draft')} ${esc(state.tzLabel)}</div>
+            <div class="preview-handle">${esc(prevCh.handle || prevCh.name)}</div>
+            <div class="preview-meta">${esc(prevCh.platformLabel)} · ${esc(document.getElementById('composer-schedule-dt').value.replace('T', ' ') || 'Draft')} ${esc(state.tzLabel)}</div>
           </div>
         </div>
         ${mediaHtml}
         <div class="preview-body">
-          ${prevCh.platform === 'youtube' && titleVal ? `<strong style="font-size:14px;">${esc(titleVal)}</strong>` : ''}
+          ${prevCh.platform === 'youtube' && titleVal ? `<strong class="preview-youtube-title">${esc(titleVal)}</strong>` : ''}
           <div>${esc(prevCap || 'Caption belum ditulis...')}</div>
         </div>
         ${
@@ -1423,6 +1606,7 @@
         if (failures.length) toast('Periksa antrean: '+(failures[0].error || failures[0].reason),'error');
         else toast(action==='publish_now' ? created.publishResults.map(r=>r.message).join(' · ') : labels[action] || 'Tersimpan.', 'success');
       }
+      clearComposerDraft();
       document.getElementById('composer-modal').hidden = true;
       await refreshAll();
     } catch (err) {
@@ -1434,7 +1618,7 @@
   async function openImporterModal() {
     const modal = document.getElementById('importer-modal');
     const body = document.getElementById('importer-body');
-    body.innerHTML = `<p style="color:var(--ink-secondary);">Memindai folder lokal...</p>`;
+    body.innerHTML = `<p class="modal-loading">Memindai folder lokal...</p>`;
     showModal(modal);
     try {
       const res = await api('/api/importer/scan');
@@ -1446,7 +1630,7 @@
         body.innerHTML = `<div class="empty-state"><strong>Belum ada folder "Siap Upload"</strong>Terdeteksi di <span class="mono">${esc(res.baseDir)}</span>.</div>`;
         return;
       }
-      body.innerHTML = `<p style="margin:0;font-size:12px;color:var(--ink-muted);">Sumber: <span class="mono">${esc(res.baseDir)}</span> (${res.bundles.length} paket)</p>` +
+      body.innerHTML = `<p class="modal-source">Sumber: <span class="mono">${esc(res.baseDir)}</span> (${res.bundles.length} paket)</p>` +
         res.bundles
           .map(
             (b) => `<div class="bundle-item">
@@ -1454,8 +1638,8 @@
                 <strong>${esc(b.episodeName)}</strong>
                 <button type="button" class="btn btn-primary btn-sm" data-load-bundle="${esc(b.relFolder)}">Muat ke Draft</button>
               </div>
-              <div class="mono" style="font-size:11px;color:var(--ink-muted);">${esc(b.relFolder)} · ${b.mediaCount} media · Caption: ${b.hasCaption ? 'ada' : 'tidak ada'}</div>
-              ${b.captionPreview ? `<div style="font-size:12px;color:var(--ink-secondary);white-space:pre-line;">${esc(b.captionPreview)}...</div>` : ''}
+              <div class="mono bundle-meta">${esc(b.relFolder)} · ${b.mediaCount} media · Caption: ${b.hasCaption ? 'ada' : 'tidak ada'}</div>
+              ${b.captionPreview ? `<div class="bundle-caption-preview">${esc(b.captionPreview)}...</div>` : ''}
             </div>`
           )
           .join('');
@@ -1491,7 +1675,7 @@
       body.innerHTML = `<div class="media-grid">
         ${state.media
           .map(
-            (m) => `<button type="button" class="media-card" style="cursor:pointer;text-align:left;padding:0;font-family:inherit;" data-pick-med="${esc(m.id)}">
+            (m) => `<button type="button" class="media-card media-card-button" data-pick-med="${esc(m.id)}">
               <div class="media-thumb-box">
                 ${m.mediaKind === 'image' ? `<img src="${esc(safeUrl(m.url))}" alt="${esc(m.originalName || 'Media dari pustaka')}" />` : `<video src="${esc(safeUrl(m.url))}" muted aria-label="${esc(m.originalName || 'Video dari pustaka')}"></video>`}
               </div>
@@ -1526,20 +1710,20 @@
       .join('');
 
     const slotsSection = ch
-      ? `<div style="border-top:1px solid var(--line);padding-top:12px;">
-          <div class="field-label" style="margin-bottom:8px;">Tambah Slot Mingguan (${esc(state.tzLabel)})</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <select id="slot-dow" class="input" style="max-width:140px;">
+      ? `<div class="slot-add-section">
+          <div class="field-label slot-add-label">Tambah Slot Mingguan (${esc(state.tzLabel)})</div>
+          <div class="slot-add-controls">
+            <select id="slot-dow" class="input slot-day-input">
               ${DAYS_FULL.map((d, i) => `<option value="${i}">${d}</option>`).join('')}
             </select>
-            <input type="time" id="slot-time" class="input mono" style="max-width:130px;" value="19:00" />
+            <input type="time" id="slot-time" class="input mono slot-time-input" value="19:00" />
             <button type="button" class="btn btn-quiet" id="btn-add-slot-submit">+ Slot</button>
           </div>
         </div>`
       : '';
 
     body.innerHTML = `
-      <form id="channel-form" style="display:flex;flex-direction:column;gap:12px;">
+      <form id="channel-form" class="channel-form">
         <div class="field-row">
           <div class="field">
             <label class="field-label" for="ch-name">Nama Channel</label>
@@ -1589,7 +1773,7 @@
           <input id="ch-webhook" type="url" class="input mono" value="${esc(ch?.webhookUrl || '')}" placeholder="https://contoh-n8n.domain/webhook/sosmedhub" />
         </div>
         ${slotsSection}
-        <div style="display:flex;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--line);">
+        <div class="modal-form-actions">
           ${ch ? `<button type="button" class="btn btn-danger-quiet" id="btn-del-channel">Hapus Channel</button>` : '<span></span>'}
           <button type="submit" class="btn btn-primary">${ch ? 'Simpan Perubahan' : 'Buat Channel'}</button>
         </div>
@@ -1667,9 +1851,9 @@
     const modal = document.getElementById('metrics-modal');
     const body = document.getElementById('metrics-modal-body');
     body.innerHTML = `
-      <form id="metrics-form" style="display:flex;flex-direction:column;gap:11px;">
-        <div style="font-size:12.5px;color:var(--ink-secondary);">${esc(found.target.channelName)} · ${esc(found.post.title || 'Postingan')}</div>
-        <div class="field-row" style="grid-template-columns:1fr 1fr;">
+      <form id="metrics-form" class="metrics-form">
+        <div class="metrics-context">${esc(found.target.channelName)} · ${esc(found.post.title || 'Postingan')}</div>
+        <div class="field-row metrics-grid">
           <div class="field"><label class="field-label">Views</label><input id="m-views" type="number" min="0" class="input mono" value="${m.views || 0}" /></div>
           <div class="field"><label class="field-label">Likes</label><input id="m-likes" type="number" min="0" class="input mono" value="${m.likes || 0}" /></div>
           <div class="field"><label class="field-label">Komentar</label><input id="m-comments" type="number" min="0" class="input mono" value="${m.comments || 0}" /></div>
@@ -1751,6 +1935,13 @@
     document.getElementById('btn-close-composer').addEventListener('click', () => {
       hideModal(document.getElementById('composer-modal'));
     });
+    document.getElementById('btn-close-reschedule').addEventListener('click', () => {
+      hideModal(document.getElementById('reschedule-modal'));
+    });
+    document.getElementById('btn-cancel-reschedule').addEventListener('click', () => {
+      hideModal(document.getElementById('reschedule-modal'));
+    });
+    document.getElementById('reschedule-form').addEventListener('submit', submitReschedule);
     document.getElementById('btn-select-all-channels').addEventListener('click', () => {
       state.composer.selectedChannelIds = state.channels.filter(c=>c.active).map((c) => c.id);
       renderComposerChannels();
@@ -1768,10 +1959,27 @@
       }
       renderComposerOverrideTabs();
       renderComposerValidationAndPreview();
+      document.getElementById('btn-ai-improve').disabled = !getGlobalCaption().trim();
+      persistComposerDraft();
     });
-    document.getElementById('composer-title').addEventListener('input', renderComposerValidationAndPreview);
-    document.getElementById('composer-first-comment').addEventListener('input', renderComposerValidationAndPreview);
-    document.getElementById('composer-schedule-dt').addEventListener('change', renderComposerValidationAndPreview);
+    document.getElementById('composer-title').addEventListener('input', () => {
+      renderComposerValidationAndPreview();
+      persistComposerDraft();
+    });
+    document.getElementById('composer-first-comment').addEventListener('input', () => {
+      renderComposerValidationAndPreview();
+      persistComposerDraft();
+    });
+    document.getElementById('composer-ai-prompt').addEventListener('input', persistComposerDraft);
+    document.getElementById('composer-ai-tone').addEventListener('change', persistComposerDraft);
+    document.getElementById('composer-pillar').addEventListener('change', persistComposerDraft);
+    document.getElementById('composer-schedule-dt').addEventListener('change', () => {
+      renderComposerValidationAndPreview();
+      persistComposerDraft();
+    });
+    window.addEventListener('beforeunload', persistComposerDraft);
+    document.getElementById('btn-ai-generate').addEventListener('click', () => generateComposerWithAi('generate'));
+    document.getElementById('btn-ai-improve').addEventListener('click', () => generateComposerWithAi('improve'));
     document.getElementById('composer-file-input').addEventListener('change', (e) => handleMediaUploadFiles(e.target.files, true));
     document.getElementById('btn-composer-pick-media').addEventListener('click', openMediaPickerModal);
     document.getElementById('btn-preview-next-slot').addEventListener('click', async () => {

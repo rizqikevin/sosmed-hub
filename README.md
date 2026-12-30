@@ -34,6 +34,18 @@ Buka https://sosmedhub.rizqikevin.my.id melalui tunnel ke port 4310. Hanya akun 
 
 Backend Express berada di `backend/`: `app.js` sebagai entrypoint, `routes/` untuk domain HTTP, dan `http.js` untuk response/error middleware. Modul domain di `lib/` tidak bergantung pada framework.
 
+### AI content assistant
+
+Composer mendukung generate dan improve judul, caption, komentar pertama, serta hashtag melalui endpoint OpenAI-compatible. Konfigurasi tetap server-side:
+
+```env
+AI_BASE_URL=https://api.openai.com/v1
+AI_API_KEY=your-key
+AI_MODEL=gpt-4o-mini
+```
+
+Untuk 9router, isi `AI_BASE_URL` dengan base URL 9router dan model yang tersedia di akun. API key tidak pernah dikirim ke browser. AI hanya mengisi draft Composer; publikasi tetap memerlukan aksi pengguna.
+
 ## Menjalankan Uji Invariant
 
 ```bash
@@ -47,3 +59,14 @@ npm test
 3. Atur mode channel di tab **Akun & Integrasi** dan isi `Account / Page ID` atau `URL Webhook HTTPS`.
 
 > **Catatan:** Instagram Graph API resmi memerlukan URL media publik HTTPS (file lokal perlu diekspos melalui CDN/storage publik). Selama `LIVE_PUBLISH_ENABLED=false`, seluruh eksekusi hanya berjalan sebagai simulasi lokal (`dry_run`).
+
+## Publikasi Meta langsung
+
+Di Akun & Integrasi, buka Hubungkan akun Meta. Gunakan App ID dan App Secret Facebook untuk Page dan Instagram profesional yang tertaut. Threads memakai Threads App ID dan Threads App Secret sendiri. URL callback harus persis sama dengan yang ditampilkan di SosmedHub.
+
+- Facebook dan Instagram menggunakan `https://sosmedhub.rizqikevin.my.id/auth/meta/facebook/callback`. Izin yang diminta adalah pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic dan instagram_content_publish. Jika memakai Facebook Login for Business, isi META_CONFIG_ID dengan konfigurasi yang menyediakan izin tersebut.
+- Threads menggunakan `https://sosmedhub.rizqikevin.my.id/auth/meta/threads/callback` dan izin threads_basic serta threads_content_publish.
+
+Simpan META_VAULT_KEY dan database SQLite secara terpisah. Ekspor JSON tidak menyertakan token. Tombol Putuskan koneksi menghapus token lokal. Cabut akses di Meta untuk membatalkan izin aplikasi di sisi penyedia.
+
+Sesudah login, pilih Aktifkan channel live untuk setiap akun tujuan. Periksa nama dan mode sebelum menjadwalkan. Gunakan satu media per target, kecuali Reels dengan sampul. Komentar pertama memerlukan izin tambahan. Untuk jadwal, Mac harus menyala dan server serta tunnel berjalan. Jika token kedaluwarsa, hubungkan akun yang sama lagi. Periksa akun sebelum mengulangi pengiriman yang tidak pasti.

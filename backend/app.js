@@ -16,6 +16,7 @@ const registerPosts = require('./routes/posts');
 const registerTargets = require('./routes/targets');
 const registerMedia = require('./routes/media');
 const registerWorkspace = require('./routes/workspace');
+const registerAi = require('./routes/ai');
 
 function createApp(overrides = {}) {
   const config = getConfig(overrides);
@@ -55,6 +56,10 @@ function createApp(overrides = {}) {
     });
     next();
   });
+  app.use((req, res, next) => {
+    if (req.path === '/react' || req.path === '/react/') return res.redirect(308, '/');
+    return next();
+  });
   app.use(async (req, res, next) => {
     const url = new URL(req.originalUrl || req.url || '/', `http://${req.headers.host || 'localhost'}`);
     res.locals.url = url;
@@ -67,6 +72,7 @@ function createApp(overrides = {}) {
 
   meta.registerRoutes(router);
   registerWorkspace(router, { db, config, env, meta });
+  registerAi(router, { config, fetchImpl: overrides.fetchImpl });
   registerChannels(router, { db, config, env });
   registerPosts(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerTargets(router, { db, config, env, fetchImpl: overrides.fetchImpl });

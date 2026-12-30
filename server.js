@@ -1,1 +1,0 @@
-  const channels = db.prepare('SELECT * FROM channels WHERE active = 1 ORDER BY sort_order').all();

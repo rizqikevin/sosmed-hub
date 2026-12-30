@@ -78,6 +78,8 @@ export function useDashboard() {
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerBusy, setComposerBusy] = useState(false)
   const [composerError, setComposerError] = useState<string | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState<string | null>(null)
   const [reschedulingTargetId, setReschedulingTargetId] = useState<
     string | null
   >(null)
@@ -89,6 +91,8 @@ export function useDashboard() {
     pillar: "Edukasi Teknologi",
     caption: "",
     firstComment: "",
+    aiPrompt: "",
+    aiTone: "personal",
     scheduledLocal: "",
     channelIds: [],
     mediaIds: [],
@@ -295,6 +299,8 @@ export function useDashboard() {
       pillar: "Edukasi Teknologi",
       caption: "",
       firstComment: "",
+      aiPrompt: "",
+      aiTone: "personal",
       scheduledLocal: defaultSchedule(data?.nowLocal),
       channelIds: firstChannel ? [firstChannel.id] : [],
       mediaIds: [],
@@ -315,6 +321,8 @@ export function useDashboard() {
       pillar: post.pillar ?? "Umum",
       caption: post.globalCaption,
       firstComment: post.firstComment ?? "",
+      aiPrompt: "",
+      aiTone: "personal",
       scheduledLocal:
         firstSchedule?.isoLocal ??
         `${firstSchedule?.dateKey ?? ""}T${firstSchedule?.timeKey ?? "19:00"}`,
@@ -330,6 +338,43 @@ export function useDashboard() {
     value: ComposerForm[K]
   ) {
     setComposer((current) => ({ ...current, [field]: value }))
+  }
+
+  async function generateComposerContent(mode: "generate" | "improve" = "generate") {
+    setAiBusy(true)
+    setAiError(null)
+    try {
+      const response = await fetch("/api/ai/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: composer.aiPrompt,
+          currentCaption: composer.caption,
+          currentTitle: composer.title,
+          platform: activeChannels
+            .filter((channel) => composer.channelIds.includes(channel.id))
+            .map((channel) => channel.platformLabel ?? channel.platform)
+            .join(", "),
+          tone: composer.aiTone,
+          format: mode,
+        }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.error || `AI gagal (${response.status})`)
+      const hashtags = Array.isArray(result.hashtags)
+        ? result.hashtags.map(String).filter(Boolean).map((tag: string) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")
+        : ""
+      setComposer((current) => ({
+        ...current,
+        title: result.title || current.title,
+        caption: result.caption ? `${result.caption}${hashtags ? `\\n\\n${hashtags}` : ""}` : current.caption,
+        firstComment: result.firstComment || current.firstComment,
+      }))
+    } catch (reason) {
+      setAiError(reason instanceof Error ? reason.message : "AI gagal membuat konten")
+    } finally {
+      setAiBusy(false)
+    }
   }
 
   async function rescheduleTarget(targetId: string, dateKey: string) {
@@ -512,6 +557,8 @@ export function useDashboard() {
         pillar: "Edukasi Teknologi",
         caption: result.caption || "",
         firstComment: "",
+        aiPrompt: "",
+        aiTone: "personal",
         scheduledLocal: defaultSchedule(data?.nowLocal),
         channelIds: activeChannels[0] ? [activeChannels[0].id] : [],
         mediaIds: result.media.map((asset) => asset.id),
@@ -919,6 +966,8 @@ export function useDashboard() {
     setComposerOpen,
     composerBusy,
     composerError,
+    aiBusy,
+    aiError,
     reschedulingTargetId,
     rescheduleError,
     composer,
@@ -936,6 +985,7 @@ export function useDashboard() {
     openComposer,
     openComposerForPost,
     updateComposer,
+    generateComposerContent,
     rescheduleTarget,
     saveComposer,
     uploadMediaFiles,

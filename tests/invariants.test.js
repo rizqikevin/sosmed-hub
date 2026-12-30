@@ -244,13 +244,14 @@ test('INV-07 & INV-08: CSV neutralizes formula injection and API never leaks env
   assert.equal(csvCell('normal'), 'normal');
 
   const secretToken = 'EAABsbCS1iHgBA_SUPER_SECRET_XYZ';
-  const { app, cleanup } = makeTempApp({ env: { IG_ACCESS_TOKEN: secretToken } });
+  const { app, cleanup } = makeTempApp({ env: { IG_ACCESS_TOKEN: secretToken, AI_API_KEY: secretToken } });
   try {
     const { baseUrl, fetch } = await startHttp(app);
     const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
     const bootText = await bootRes.text();
     assert.ok(!bootText.includes(secretToken), 'API response must never leak raw env secret');
     const boot = JSON.parse(bootText);
+    assert.equal(boot.aiSetupHint, null);
     const ig = boot.channels.find((c) => c.id === 'ch_ig_edutech');
     assert.equal(ig.tokenConfigured, true);
     assert.equal(ig.envTokenKey, 'IG_ACCESS_TOKEN');

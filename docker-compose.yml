@@ -15,6 +15,13 @@ services:
       IMPORT_BASE_DIR: /app/import
     ports:
       - "4310:4310"
+    networks:
+      - default
+      - sosmedhub-net
     volumes:
       - ./data:/app/data
       - ./import:/app/import:ro
+
+networks:
+  sosmedhub-net:
+    name: sosmedhub-net

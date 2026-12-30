@@ -667,6 +667,7 @@ test('INV-11: Meta FB Page Video/Photo/Feed and Threads Video/Image/Text route t
 test('INV-12: webhook allowLocal policy, HMAC + timestamp headers, n8n externalId parsing, and PUT /api/channels guard', async () => {
   assert.equal(isAllowedLocalHost('localhost'), true);
   assert.equal(isAllowedLocalHost('host.docker.internal'), true);
+  assert.equal(isAllowedLocalHost('sosmedhub-n8n'), true);
   assert.equal(isAllowedLocalHost('192.168.1.25'), true);
   assert.equal(isAllowedLocalHost('100.88.12.5'), true);
   assert.equal(isAllowedLocalHost('ubuntu-server.ts.net'), true);

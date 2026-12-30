@@ -193,3 +193,109 @@ export type ComposerForm = {
 export type QueueStatus = "draft" | "scheduled" | "failed" | "published"
 export type CalendarMode = "month" | "week"
 export type CalendarCell = DateParts & { inMonth: boolean }
+
+export type AssistantItem = {
+  date: string
+  title: string
+  caption: string
+}
+
+export type AssistantSource = {
+  title: string
+  url: string
+}
+
+export type AssistantMessage = {
+  id: string
+  role: "user" | "assistant"
+  content: string
+  createdAt: number
+  planId?: string | null
+  confirmed?: boolean
+  sources?: AssistantSource[]
+  items?: AssistantItem[]
+}
+
+export type AssistantHistoryEntry = {
+  role: "user" | "assistant"
+  content: string
+}
+
+export type AssistantSession = {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  messages: AssistantMessage[]
+  planId: string | null
+  planConfirmed: boolean
+  planStale: boolean
+}
+
+export type ComposerOverride = {
+  caption: string
+  title: string
+  firstComment: string
+}
+
+export type ComposerForm = {
+  editingPostId: string | null
+  targetIds: Record<string, string>
+  title: string
+  pillar: string
+  caption: string
+  firstComment: string
+  aiPrompt: string
+  aiTone: "personal" | "company"
+  scheduledLocal: string
+  channelIds: string[]
+  mediaIds: string[]
+  overrides: Record<string, ComposerOverride>
+}
+
+export type ComposerAction = "draft" | "next_slot" | "schedule" | "publish_now"
+
+export type Platform = {
+  id: string
+  label: string
+  shortLabel: string
+  color: string
+  captionLimit: number
+  titleLimit: number
+  preferredAspect: string
+  requiresMedia: boolean
+  hashtagLimit: number
+  supportsFirstComment: boolean
+}
+
+export type Channel = {
+  id: string
+  name: string
+  handle?: string
+  brandGroup?: string
+  platform: string
+  platformLabel?: string
+  shortLabel?: string
+  active: boolean
+  effectiveMode: string
+  connectionMode?: string
+  envTokenKey?: string
+  tokenConfigured?: boolean
+  effectiveReason?: string
+  webhookUrl?: string
+  accountExternalId?: string
+  dailyCap?: number
+  counts?: {
+    draft: number
+    scheduled: number
+    published: number
+    failed: number
+  }
+  slots?: Array<{
+    id: string
+    dayOfWeek: number
+    timeHhmm: string
+    label?: string
+    enabled: boolean
+  }>
+}

@@ -1,9 +1,36 @@
-import type { Analytics, AuditLog, Bootstrap, MediaAsset, Post } from "./types"
+import type {
+  Analytics,
+  AssistantActionOutcome,
+  AssistantActionProposal,
+  AuditLog,
+  Bootstrap,
+  MediaAsset,
+  Post,
+} from "./types"
+
+type HttpError = Error & { status?: number }
+
+async function throwResponseError(
+  response: Response,
+  fallback: string
+): Promise<never> {
+  if (response.status === 401) window.location.replace("/login")
+  let message = `${fallback} (${response.status})`
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body?.error === "string" && body.error.trim())
+      message = body.error.trim()
+  } catch {
+    // Abaikan jika body bukan JSON.
+  }
+  const error = new Error(message) as HttpError
+  error.status = response.status
+  throw error
+}
 
 export async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path)
-  if (response.status === 401) window.location.replace("/login")
-  if (!response.ok) throw new Error(`Gagal memuat data (${response.status})`)
+  if (!response.ok) await throwResponseError(response, "Gagal memuat data")
   return response.json()
 }
 
@@ -40,13 +67,15 @@ export async function postAssistantChat(payload: {
   planId?: string | null
   sources?: { title: string; url: string }[]
   items?: { date: string; title: string; caption: string }[]
+  actionProposal?: AssistantActionProposal | null
 }> {
   const response = await fetch("/api/assistant/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   })
-  if (!response.ok) throw new Error(`Asisten gagal merespons (${response.status})`)
+  if (!response.ok)
+    await throwResponseError(response, "Asisten gagal merespons")
   return response.json()
 }
 
@@ -58,7 +87,49 @@ export async function postAssistantConfirm(planId: string): Promise<{
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ planId }),
   })
+  if (!response.ok) await throwResponseError(response, "Gagal menyimpan draft")
+  return response.json()
+}
+
+export async function postAssistantPlanShortcuts(payload: {
+  planId: string
+  mode: "by_date" | "next_slot"
+  timeHhmm?: string
+}): Promise<{ actionProposal: AssistantActionProposal }> {
+  const response = await fetch("/api/assistant/plan-shortcuts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
   if (!response.ok)
-    throw new Error(`Gagal menyimpan draft (${response.status})`)
+    await throwResponseError(response, "Gagal menyiapkan shortcut jadwal")
+  return response.json()
+}
+
+export async function postAssistantActionConfirm(payload: {
+  actionId: string
+  acknowledge?: boolean
+}): Promise<AssistantActionOutcome> {
+  const response = await fetch("/api/assistant/actions/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menjalankan aksi")
+  return response.json()
+}
+
+export async function postAssistantActionCancel(actionId: string): Promise<{
+  actionId: string
+  status: "cancelled"
+}> {
+  const response = await fetch("/api/assistant/actions/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actionId }),
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal membatalkan aksi")
   return response.json()
 }

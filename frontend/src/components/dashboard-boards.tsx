@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Image,
   Layers3,
+  MessageSquare,
   Plus,
   Radio,
   RefreshCw,
@@ -30,12 +31,13 @@ import type {
 } from "@/lib/types"
 
 export const navItems = [
-  { label: "Kalender", icon: CalendarDays },
-  { label: "Antrean & Draft", icon: Layers3 },
-  { label: "Pustaka Media", icon: Image },
-  { label: "Akun & Integrasi", icon: Radio },
-  { label: "Aktivitas & Metrik", icon: Activity },
-]
+  { view: "calendar", label: "Kalender", icon: CalendarDays },
+  { view: "queue", label: "Antrean & Draft", icon: Layers3 },
+  { view: "media", label: "Pustaka Media", icon: Image },
+  { view: "accounts", label: "Akun & Integrasi", icon: Radio },
+  { view: "analytics", label: "Aktivitas & Metrik", icon: Activity },
+  { view: "assistant", label: "Asisten AI", icon: MessageSquare },
+] as const
 
 export function ImporterBoard({
   baseDir,

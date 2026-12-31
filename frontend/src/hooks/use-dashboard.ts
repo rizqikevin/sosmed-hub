@@ -34,16 +34,14 @@ import type {
 } from "@/lib/types"
 
 export type DashboardView =
-  "calendar" | "queue" | "media" | "accounts" | "analytics" | "importer"
+  "calendar" | "queue" | "media" | "accounts" | "analytics" | "importer" | "assistant"
 
 export function useDashboard() {
   const [data, setData] = useState<Bootstrap | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [mode, setMode] = useState<CalendarMode>("month")
-  const [view, setView] = useState<
-    "calendar" | "queue" | "media" | "accounts" | "analytics" | "importer"
-  >("calendar")
+  const [view, setView] = useState<DashboardView>("calendar")
   const [importBundles, setImportBundles] = useState<ImportBundle[]>([])
   const [importBaseDir, setImportBaseDir] = useState("")
   const [importBusy, setImportBusy] = useState(false)
@@ -87,6 +85,7 @@ export function useDashboard() {
   const [composer, setComposer] = useState<ComposerForm>({
     editingPostId: null,
     targetIds: {},
+    overrides: {},
     title: "",
     pillar: "Edukasi Teknologi",
     caption: "",
@@ -295,6 +294,7 @@ export function useDashboard() {
     setComposer({
       editingPostId: null,
       targetIds: {},
+      overrides: {},
       title: "",
       pillar: "Edukasi Teknologi",
       caption: "",
@@ -317,6 +317,11 @@ export function useDashboard() {
       targetIds: Object.fromEntries(
         targets.map((item) => [item.channelId as string, item.id])
       ),
+      overrides: Object.fromEntries(targets.map((item) => [item.channelId, {
+        caption: item.captionOverride ?? "",
+        title: item.titleOverride ?? "",
+        firstComment: item.firstCommentOverride ?? "",
+      }])),
       title: post.title,
       pillar: post.pillar ?? "Umum",
       caption: post.globalCaption,
@@ -418,6 +423,9 @@ export function useDashboard() {
       const targets = composer.channelIds.map((channelId) => ({
         id: composer.targetIds[channelId],
         channelId,
+        captionOverride: composer.overrides[channelId]?.caption,
+        titleOverride: composer.overrides[channelId]?.title,
+        firstCommentOverride: composer.overrides[channelId]?.firstComment,
         status:
           action === "schedule"
             ? "scheduled"
@@ -553,6 +561,7 @@ export function useDashboard() {
       setComposer({
         editingPostId: null,
         targetIds: {},
+        overrides: {},
         title: result.title || "",
         pillar: "Edukasi Teknologi",
         caption: result.caption || "",

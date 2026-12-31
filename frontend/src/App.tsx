@@ -1,12 +1,15 @@
+import { useState } from "react"
 import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Image,
   LogOut,
+  Menu,
   Play,
   Plus,
   RefreshCw,
+  X,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,6 +23,8 @@ import {
   navItems,
 } from "@/components/dashboard-boards"
 import { AppDialogs } from "@/components/app-dialogs"
+import { AssistantBoard } from "@/components/assistant-board"
+import { useAssistant } from "@/hooks/use-assistant"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useDashboard } from "@/hooks/use-dashboard"
 
@@ -114,6 +119,8 @@ export function App() {
     deleteQueueTarget,
     publishQueueTarget,
   } = useDashboard()
+  const assistant = useAssistant(refresh)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   return (
     <div className="min-h-svh bg-background text-foreground">
@@ -137,34 +144,20 @@ export function App() {
           Buat Postingan
         </Button>
         <nav className="mt-6 grid gap-1" aria-label="Navigasi utama">
-          {navItems.map(({ label, icon: Icon }, index) => (
+          {navItems.map(({ view: target, label, icon: Icon }) => (
             <Button
-              key={label}
-              variant={
-                (index === 0 && view === "calendar") ||
-                (index === 1 && view === "queue") ||
-                (index === 2 && view === "media") ||
-                (index === 3 && view === "accounts") ||
-                (index === 4 && view === "analytics")
-                  ? "secondary"
-                  : "ghost"
-              }
+              key={target}
+              variant={view === target ? "secondary" : "ghost"}
+              aria-current={view === target ? "page" : undefined}
               className="justify-start gap-3"
-              disabled={index > 4}
               onClick={() => {
-                if (index === 0) setView("calendar")
-                if (index === 1) setView("queue")
-                if (index === 2) setView("media")
-                if (index === 3) {
-                  setView("accounts")
-                  void loadMetaAccounts()
-                }
-                if (index === 4) setView("analytics")
+                setView(target)
+                if (target === "accounts") void loadMetaAccounts()
               }}
             >
               <Icon className="size-4" />
               {label}
-              {index === 1 && (
+              {target === "queue" && (
                 <span className="ml-auto text-xs">{scheduledCount}</span>
               )}
             </Button>
@@ -204,9 +197,117 @@ export function App() {
         </div>
       </aside>
 
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu navigasi"
+        >
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="fixed inset-y-0 left-0 flex w-72 max-w-[82vw] flex-col border-r bg-sidebar p-5 shadow-xl">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
+                  <CalendarDays className="size-5" />
+                </div>
+                <div>
+                  <p className="font-semibold tracking-tight">SosmedHub</p>
+                  <p className="text-xs text-muted-foreground">
+                    {data?.tzLabel ?? "WIB"}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Tutup menu navigasi"
+                onClick={() => setMobileNavOpen(false)}
+              >
+                <X className="size-5" />
+              </Button>
+            </div>
+            <Button
+              className="mt-7 w-full justify-start gap-2"
+              onClick={() => {
+                setMobileNavOpen(false)
+                openComposer()
+              }}
+            >
+              <Plus className="size-4" />
+              Buat Postingan
+            </Button>
+            <nav className="mt-6 grid gap-1" aria-label="Navigasi mobile">
+              {navItems.map(({ view: target, label, icon: Icon }) => (
+                <Button
+                  key={target}
+                  variant={view === target ? "secondary" : "ghost"}
+                  aria-current={view === target ? "page" : undefined}
+                  className="justify-start gap-3"
+                  onClick={() => {
+                    setView(target)
+                    setMobileNavOpen(false)
+                    if (target === "accounts") void loadMetaAccounts()
+                  }}
+                >
+                  <Icon className="size-4" />
+                  {label}
+                  {target === "queue" && (
+                    <span className="ml-auto text-xs">{scheduledCount}</span>
+                  )}
+                </Button>
+              ))}
+            </nav>
+            <div className="mt-auto space-y-3 border-t pt-4">
+              <Badge
+                variant={data?.livePublishEnabled ? "destructive" : "secondary"}
+              >
+                {data?.livePublishEnabled ? "Live aktif" : "Simulasi Aman"}
+              </Badge>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => {
+                    window.location.href = "/api/export?format=csv"
+                  }}
+                >
+                  CSV
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => {
+                    window.location.href = "/api/export?format=json"
+                  }}
+                >
+                  JSON
+                </Button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
       <main className="lg:pl-64">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b px-5 py-5 lg:px-8">
-          <div>
+          <div className="flex items-start gap-3">
+            <Button
+              variant="outline"
+              size="icon"
+              className="mt-0.5 shrink-0 lg:hidden"
+              aria-label="Buka menu navigasi"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu className="size-5" />
+            </Button>
+            <div>
             <h1 className="text-xl font-semibold tracking-tight">
               {view === "calendar"
                 ? "Kalender Konten"
@@ -218,7 +319,7 @@ export function App() {
                       ? "Akun & Integrasi"
                       : view === "analytics"
                         ? "Aktivitas & Metrik"
-                        : "Importer"}
+                        : view === "assistant" ? "Asisten AI" : "Importer"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {view === "calendar"
@@ -231,10 +332,13 @@ export function App() {
                       ? "Atur channel, status koneksi, dan integrasi Meta."
                       : view === "analytics"
                         ? "Ringkasan aktual dari database lokal dan log audit publikasi."
-                        : "Muat paket Siap Upload ke Composer."}
+                        : view === "assistant"
+                          ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
+                          : "Muat paket Siap Upload ke Composer."}
             </p>
+            </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={refresh} disabled={loading}>
               <RefreshCw
                 className={loading ? "size-4 animate-spin" : "size-4"}
@@ -321,7 +425,13 @@ export function App() {
               </CardContent>
             </Card>
           )}
-          {view === "importer" ? (
+          {view === "assistant" ? (
+            <AssistantBoard
+              assistant={assistant}
+              tzLabel={data?.tzLabel ?? "WIB"}
+              onNavigate={setView}
+            />
+          ) : view === "importer" ? (
             <ImporterBoard
               baseDir={importBaseDir}
               bundles={importBundles}

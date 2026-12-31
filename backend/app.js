@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { URL } = require('node:url');
@@ -17,6 +18,7 @@ const registerTargets = require('./routes/targets');
 const registerMedia = require('./routes/media');
 const registerWorkspace = require('./routes/workspace');
 const registerAi = require('./routes/ai');
+const registerAssistant = require('./routes/assistant');
 
 function createApp(overrides = {}) {
   const config = getConfig(overrides);
@@ -73,14 +75,22 @@ function createApp(overrides = {}) {
   meta.registerRoutes(router);
   registerWorkspace(router, { db, config, env, meta });
   registerAi(router, { config, fetchImpl: overrides.fetchImpl });
+  registerAssistant(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerChannels(router, { db, config, env });
   registerPosts(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerTargets(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerMedia(router, { db, config, env });
   app.use(router);
 
+  const reactIndex = path.join(config.publicDir, 'react', 'index.html');
+  const legacyIndex = path.join(config.publicDir, 'index.html');
+  const serveMainUi = (_req, res) => {
+    return res.sendFile(fs.existsSync(reactIndex) ? reactIndex : legacyIndex);
+  };
+
+  app.get('/', serveMainUi);
   app.use(express.static(config.publicDir, {
-    index: 'index.html',
+    index: false,
     fallthrough: true,
     setHeaders(res) {
       res.set({
@@ -94,7 +104,7 @@ function createApp(overrides = {}) {
     if (req.path === '/api' || req.path.startsWith('/api/') || req.path.startsWith('/auth/meta/')) {
       return sendError(res, 404, `Endpoint tidak ditemukan: ${req.method} ${req.path}`);
     }
-    return res.sendFile(path.join(config.publicDir, 'index.html'));
+    return serveMainUi(req, res);
   });
   app.use(handleError);
 

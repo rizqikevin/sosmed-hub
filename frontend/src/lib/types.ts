@@ -20,44 +20,6 @@ export type MediaAsset = {
   url: string
 }
 
-export type Platform = {
-  id: string
-  label: string
-  shortLabel: string
-  color: string
-}
-
-export type Channel = {
-  id: string
-  name: string
-  handle?: string
-  brandGroup?: string
-  platform: string
-  platformLabel?: string
-  active: boolean
-  effectiveMode: string
-  connectionMode?: string
-  envTokenKey?: string
-  tokenConfigured?: boolean
-  effectiveReason?: string
-  webhookUrl?: string
-  accountExternalId?: string
-  dailyCap?: number
-  counts?: {
-    draft: number
-    scheduled: number
-    published: number
-    failed: number
-  }
-  slots?: Array<{
-    id: string
-    dayOfWeek: number
-    timeHhmm: string
-    label?: string
-    enabled: boolean
-  }>
-}
-
 export type Target = {
   id: string
   channelId?: string
@@ -71,6 +33,9 @@ export type Target = {
   scheduledAt?: string | null
   publishedAt?: string | null
   effectiveCaption?: string
+  captionOverride?: string | null
+  titleOverride?: string | null
+  firstCommentOverride?: string | null
   lastError?: string | null
   publishMode?: string
   metrics?: {
@@ -176,20 +141,6 @@ export type Bootstrap = {
   nowLocal?: DateParts
 }
 
-export type ComposerAction = "draft" | "next_slot" | "schedule"
-export type ComposerForm = {
-  editingPostId: string | null
-  targetIds: Record<string, string>
-  title: string
-  pillar: string
-  caption: string
-  firstComment: string
-  aiPrompt: string
-  aiTone: "personal" | "company"
-  scheduledLocal: string
-  channelIds: string[]
-  mediaIds: string[]
-}
 export type QueueStatus = "draft" | "scheduled" | "failed" | "published"
 export type CalendarMode = "month" | "week"
 export type CalendarCell = DateParts & { inMonth: boolean }
@@ -205,6 +156,58 @@ export type AssistantSource = {
   url: string
 }
 
+export type AssistantRisk = "low" | "medium" | "high"
+
+export type AssistantActionStatus =
+  | "pending"
+  | "blocked"
+  | "executed"
+  | "partial"
+  | "failed"
+  | "cancelled"
+  | "expired"
+
+export type AssistantActionPreviewItem = {
+  label: string
+  detail: string
+  status?: string
+}
+
+export type AssistantActionPreview = {
+  type: string
+  title: string
+  summary: string
+  risk: AssistantRisk
+  publishMode?: "dry_run" | "webhook" | "live" | string
+  items: AssistantActionPreviewItem[]
+  warnings: string[]
+  blockedReason?: string
+}
+
+export type AssistantActionProposal = {
+  actionId: string | null
+  status: AssistantActionStatus
+  risk: AssistantRisk
+  summary: string
+  previews: AssistantActionPreview[]
+}
+
+export type AssistantActionResultItem = {
+  ok: boolean
+  type: string
+  message: string
+  details?: string[]
+  navigateTo?: string
+}
+
+export type AssistantActionOutcome = {
+  actionId: string
+  status: "executed" | "partial" | "failed" | "cancelled"
+  summary: string
+  results: AssistantActionResultItem[]
+  alreadyExecuted?: boolean
+}
+
 export type AssistantMessage = {
   id: string
   role: "user" | "assistant"
@@ -214,6 +217,8 @@ export type AssistantMessage = {
   confirmed?: boolean
   sources?: AssistantSource[]
   items?: AssistantItem[]
+  actionProposal?: AssistantActionProposal
+  actionOutcome?: AssistantActionOutcome
 }
 
 export type AssistantHistoryEntry = {

@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { createApp } = await import('../backend/app.js');
+const { fakeGoogle, origin: allowedOrigin, session } = require('./google-helper.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.join(__dirname, 'screenshots');
@@ -41,11 +43,12 @@ function makeSolidPng(width, height, rgb) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  ihdr[8] = 8;
+  ihdr[9] = 2; // 8-bit RGB
   const row = Buffer.alloc(1 + width * 3);
   row[0] = 0;
   for (let x = 0; x < width; x++) {
-    const stripe = (x > width * 0.68 && x < width * 0.78);
+    const stripe = x > width * 0.68 && x < width * 0.78;
     row[1 + x * 3] = stripe ? 232 : r;
     row[1 + x * 3 + 1] = stripe ? 100 : g;
     row[1 + x * 3 + 2] = stripe ? 52 : b;
@@ -139,22 +142,111 @@ class CdpClient {
   }
 }
 
-const AUDIT_SCRIPT = `(() => {
-  function parseColor(str) {
-    if (!str) return null;
-    const m = str.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
-    if (!m) return null;
-    return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+async function apiFetch(baseUrl, cookie, originHeader, route, init = {}) {
+  const method = (init.method || 'GET').toUpperCase();
+  const headers = {
+    cookie,
+    ...(init.headers || {}),
+  };
+  if (method !== 'GET' && method !== 'HEAD') {
+    headers.origin = originHeader;
   }
+  const res = await fetch(`${baseUrl}${route}`, { ...init, headers });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* bukan JSON */ }
+  if (!res.ok) {
+    throw new Error(`${method} ${route} gagal (${res.status}): ${json?.error || text.slice(0, 200)}`);
+  }
+  return json;
+}
+
+async function clickByText(cdp, selector, textPrefix) {
+  const ok = await cdp.eval(`(() => {
+    const target = ${JSON.stringify(textPrefix)};
+    const els = Array.from(document.querySelectorAll(${JSON.stringify(selector)}));
+    const el = els.find((node) => {
+      const r = node.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return false;
+      const cs = getComputedStyle(node);
+      if (cs.visibility === 'hidden' || cs.display === 'none') return false;
+      return (node.innerText || node.textContent || '').trim().startsWith(target);
+    });
+    if (!el) return false;
+    el.click();
+    return true;
+  })()`);
+  if (!ok) {
+    throw new Error(`Elemen tidak ditemukan atau tersembunyi: ${selector} ("${textPrefix}")`);
+  }
+}
+
+async function clickRequired(cdp, selector) {
+  const ok = await cdp.eval(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return false;
+    el.click();
+    return true;
+  })()`);
+  if (!ok) {
+    throw new Error(`Selector tidak ditemukan: ${selector}`);
+  }
+}
+
+const AUDIT_SCRIPT = `(() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const colorCache = new Map();
+
+  function parseColor(str) {
+    if (!str || !ctx) return null;
+    if (colorCache.has(str)) return colorCache.get(str);
+    if (str === 'transparent') {
+      const val = { r: 0, g: 0, b: 0, a: 0 };
+      colorCache.set(str, val);
+      return val;
+    }
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0)';
+    ctx.fillStyle = str;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    const val = { r: d[0], g: d[1], b: d[2], a: Number((d[3] / 255).toFixed(4)) };
+    colorCache.set(str, val);
+    return val;
+  }
+
+  function composite(fg, bg) {
+    const a = fg.a + bg.a * (1 - fg.a);
+    if (a <= 0) return { r: 255, g: 255, b: 255, a: 1 };
+    return {
+      r: Math.round((fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a),
+      g: Math.round((fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a),
+      b: Math.round((fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a),
+      a,
+    };
+  }
+
   function effectiveBg(el) {
+    const layers = [];
     let cur = el;
-    while (cur && cur !== document.documentElement) {
+    while (cur) {
       const c = parseColor(getComputedStyle(cur).backgroundColor);
-      if (c && c.a > 0.85) return c;
+      if (c && c.a > 0) {
+        layers.push(c);
+        if (c.a >= 0.999) break;
+      }
       cur = cur.parentElement;
     }
-    return parseColor(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 };
+    let acc = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) {
+      acc = composite(layers[i], acc);
+    }
+    return acc;
   }
+
   function luminance({ r, g, b }) {
     const s = [r, g, b].map((v) => {
       const x = v / 255;
@@ -162,8 +254,10 @@ const AUDIT_SCRIPT = `(() => {
     });
     return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
   }
+
   function contrastRatio(c1, c2) {
-    const l1 = luminance(c1), l2 = luminance(c2);
+    const l1 = luminance(c1);
+    const l2 = luminance(c2);
     return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
   }
 
@@ -175,43 +269,51 @@ const AUDIT_SCRIPT = `(() => {
     const r = img.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   });
-  const brokenImages = imgs.filter((img) => !img.complete || img.naturalWidth === 0).map((img) => img.src);
+  const brokenImages = imgs
+    .filter((img) => !img.complete || img.naturalWidth === 0)
+    .map((img) => img.src);
 
   const lowContrast = [];
-  const sampleSelectors = 'h1, h2, h3, .nav-item, .btn, .status-pill, .cal-event-title, .cal-day-num, .brand-name, .brand-sub, .page-subtitle, .kpi-label, .kpi-val, .field-label, .channel-mini-name';
+  const sampleSelectors = 'h1, h2, h3, button, a, label, th, td, p, span, [data-slot="badge"], [data-slot="card-title"], [role="alert"]';
   const els = Array.from(document.querySelectorAll(sampleSelectors));
   for (const el of els) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     if (el.closest('[hidden]')) continue;
+    if (el.matches(':disabled') || el.closest(':disabled') || el.closest('[aria-disabled="true"]')) continue;
     const cs = getComputedStyle(el);
-    if (cs.visibility === 'hidden' || Number(cs.opacity) < 0.2) continue;
+    if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.2) continue;
     const text = (el.innerText || '').trim();
     if (!text) continue;
-    const fg = parseColor(cs.color);
+    const rawFg = parseColor(cs.color);
     const bg = effectiveBg(el);
-    if (!fg || !bg) continue;
+    if (!rawFg || !bg) continue;
+    const fg = rawFg.a < 1 ? composite(rawFg, bg) : rawFg;
     const ratio = contrastRatio(fg, bg);
     const fontSize = parseFloat(cs.fontSize) || 14;
     const bold = Number(cs.fontWeight) >= 700;
     const threshold = (fontSize >= 24 || (bold && fontSize >= 18.66)) ? 3.0 : 4.5;
     if (ratio < threshold) {
       lowContrast.push({
-        selector: el.className || el.tagName,
+        selector: typeof el.className === 'string' && el.className ? el.className.slice(0, 60) : el.tagName,
         text: text.slice(0, 35),
         ratio,
         threshold,
         fg: cs.color,
-        bg: \`rgb(\${bg.r}, \${bg.g}, \${bg.b})\`,
+        bg: 'rgb(' + bg.r + ', ' + bg.g + ', ' + bg.b + ')',
       });
     }
   }
 
-  const calWrap = document.querySelector('.calendar-wrap');
-  const calTop = calWrap && !calWrap.closest('[hidden]') ? Math.round(calWrap.getBoundingClientRect().top) : null;
+  const calWrap =
+    document.querySelector('[aria-label^="Pindahkan "]')?.closest('.overflow-x-auto') ||
+    document.querySelector('main .overflow-x-auto');
+  const calTop = calWrap && !calWrap.closest('[hidden]')
+    ? Math.round(calWrap.getBoundingClientRect().top)
+    : null;
 
   return {
-    theme: document.documentElement.getAttribute('data-theme') || 'light',
+    theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
     innerWidth: iw,
     innerHeight: window.innerHeight,
     scrollWidth: sw,
@@ -222,6 +324,7 @@ const AUDIT_SCRIPT = `(() => {
     lowContrastCount: lowContrast.length,
     lowContrast: lowContrast.slice(0, 12),
     calendarTopPx: calTop,
+    assistantPresent: Boolean(document.querySelector('[data-audit="assistant-board"]')),
     visibleH1: document.querySelector('h1')?.textContent?.trim() || '',
   };
 })()`;
@@ -239,20 +342,58 @@ async function main() {
     port: 0,
     livePublishEnabled: false,
     importBaseDir: '/Users/mymac/Desktop/Instagram',
+    googleFetch: fakeGoogle(),
+    env: {
+      GOOGLE_CLIENT_ID: 'audit-client-id',
+      GOOGLE_CLIENT_SECRET: 'audit-client-secret',
+      LIVE_PUBLISH_ENABLED: 'false',
+    },
   });
 
-  await new Promise((resolve) => app.server.listen(0, 'localhost', resolve));
-  const port = app.server.address().port;
-  const baseUrl = `http://localhost:${port}`;
+  let attachSessionCookie = false;
+  let sessionCookie = '';
+  let baseUrl = '';
+  let port = 0;
+
+  const proxyServer = http.createServer((req, res) => {
+    const reqUrl = String(req.url || '');
+    if (attachSessionCookie && sessionCookie && !reqUrl.startsWith('/auth/')) {
+      const existing = req.headers.cookie || '';
+      if (!existing.includes('__Host-sh-session=')) {
+        req.headers.cookie = existing ? `${existing}; ${sessionCookie}` : sessionCookie;
+      }
+    }
+    if (req.headers.origin === baseUrl) {
+      req.headers.origin = allowedOrigin;
+    }
+    app.app(req, res);
+  });
+
+  await new Promise((resolve) => proxyServer.listen(0, 'localhost', resolve));
+  port = proxyServer.address().port;
+  baseUrl = `http://localhost:${port}`;
+
   let chromeProc = null;
   let cdp = null;
 
   const consoleErrors = [];
   const pageExceptions = [];
   const failedRequests = [];
-  const report = { baseUrl, chrome: CHROME_BIN, views: {}, consoleErrors, pageExceptions, failedRequests };
+  const report = {
+    baseUrl,
+    allowedOrigin,
+    chrome: CHROME_BIN,
+    cdpCookieSet: false,
+    views: {},
+    consoleErrors,
+    pageExceptions,
+    failedRequests,
+  };
 
   try {
+    sessionCookie = await session(baseUrl);
+    attachSessionCookie = true;
+
     chromeProc = spawn(
       CHROME_BIN,
       [
@@ -293,7 +434,22 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
+    const [cookieName, ...cookieRest] = sessionCookie.split('=');
+    const cookieValue = cookieRest.join('=');
+    const cookieRes = await cdp.send('Network.setCookie', {
+      name: cookieName,
+      value: cookieValue,
+      url: baseUrl.replace(/^http:/, 'https:'),
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    }).catch(() => ({ success: false }));
+    report.cdpCookieSet = Boolean(cookieRes?.success);
+
+    let activeTargetWidth = 1440;
     const setViewport = async (width, height, mobile = false) => {
+      activeTargetWidth = width;
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width,
         height,
@@ -302,48 +458,71 @@ async function main() {
       });
     };
 
+    const setTheme = async (theme) => {
+      await cdp.eval(`(() => {
+        localStorage.setItem('theme', ${JSON.stringify(theme)});
+        const root = document.documentElement;
+        root.classList.remove('light', 'dark');
+        root.classList.add(${JSON.stringify(theme)});
+      })()`);
+      await sleep(150);
+    };
+
     const capture = async (name, file, fullPage = false) => {
       await sleep(300);
       const metrics = await cdp.eval(AUDIT_SCRIPT);
+      metrics.targetWidth = activeTargetWidth;
+      metrics.horizontalOverflow =
+        metrics.horizontalOverflow ||
+        metrics.scrollWidth > activeTargetWidth + 1 ||
+        metrics.innerWidth > activeTargetWidth + 1;
       await cdp.screenshot(path.join(OUT_DIR, file), fullPage);
       report.views[name] = { file, ...metrics };
       const flag = metrics.horizontalOverflow || metrics.brokenImagesCount || metrics.lowContrastCount ? 'WARN' : 'OK';
       console.log(
-        `[${flag}] ${name} -> ${file} | overflow=${metrics.horizontalOverflow} (${metrics.scrollWidth}/${metrics.innerWidth}) brokenImg=${metrics.brokenImagesCount} lowContrast=${metrics.lowContrastCount}`
+        `[${flag}] ${name} -> ${file} | h1="${metrics.visibleH1}" theme=${metrics.theme} overflow=${metrics.horizontalOverflow} (${metrics.scrollWidth}/${metrics.innerWidth}, target=${activeTargetWidth}) brokenImg=${metrics.brokenImagesCount} lowContrast=${metrics.lowContrastCount}`
       );
     };
 
-    // 1. Desktop 1440x900 — Calendar empty
+    const clickNav = (label) => clickByText(cdp, 'nav[aria-label="Navigasi utama"] button', label);
+    const clickHeaderButton = (label) => clickByText(cdp, 'main header button', label);
+
+    // 1. Desktop 1440x900 — Calendar empty (light theme explicit)
     await setViewport(1440, 900, false);
     await cdp.send('Page.navigate', { url: baseUrl });
     await sleep(900);
+    await setTheme('light');
     await capture('calendar-empty-desktop', '01-calendar-empty-desktop.png');
 
-    // 2. Load demo drafts via UI button
-    await cdp.eval(`document.querySelector('#btn-load-demo')?.click()`);
-    await sleep(700);
+    // 2. Load demo drafts via authenticated API
+    await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/demo/load', { method: 'POST' });
+    await cdp.send('Page.reload', { ignoreCache: true });
+    await sleep(800);
+    await setTheme('light');
     await capture('calendar-demo-desktop', '02-calendar-demo-desktop.png');
 
     // Upload a real PNG thumbnail via API & attach to first post so Media/Queue/Preview show real media
     const pngBuf = makeSolidPng(320, 200, [24, 22, 19]);
-    const upRes = await fetch(`${baseUrl}/api/media/upload`, {
+    const uploadRes = await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/media/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dataBase64: pngBuf.toString('base64'), originalName: 'sampul-edutech.png' }),
     });
-    const uploadedMedia = (await upRes.json()).media;
-    const postsRes = await (await fetch(`${baseUrl}/api/posts`)).json();
+    const uploadedMedia = uploadRes.media;
+    const postsRes = await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/posts');
     const firstPost = postsRes.posts[0];
     if (firstPost && uploadedMedia) {
-      await fetch(`${baseUrl}/api/posts/${firstPost.id}`, {
+      await apiFetch(baseUrl, sessionCookie, allowedOrigin, `/api/posts/${encodeURIComponent(firstPost.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mediaIds: [uploadedMedia.id] }),
       });
       const draftTgt = firstPost.targets[0];
       if (draftTgt) {
-        await fetch(`${baseUrl}/api/targets/${draftTgt.id}/publish-now`, { method: 'POST' });
-        await fetch(`${baseUrl}/api/targets/${draftTgt.id}/metrics`, {
+        await apiFetch(baseUrl, sessionCookie, allowedOrigin, `/api/targets/${encodeURIComponent(draftTgt.id)}/publish-now`, {
+          method: 'POST',
+        });
+        await apiFetch(baseUrl, sessionCookie, allowedOrigin, `/api/targets/${encodeURIComponent(draftTgt.id)}/metrics`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ views: 1240, likes: 68, comments: 14, saves: 22, shares: 9 }),
@@ -354,66 +533,78 @@ async function main() {
     await cdp.send('Page.reload', { ignoreCache: true });
     await sleep(800);
 
-    // 3. Calendar dark mode
-    await cdp.eval(`document.querySelector('#btn-theme-toggle')?.click()`);
-    await sleep(400);
+    // 3. Calendar dark mode (Tailwind v4 .dark class)
+    await setTheme('dark');
+    await sleep(200);
     await capture('calendar-dark-desktop', '03-calendar-dark-desktop.png');
-    await cdp.eval(`document.querySelector('#btn-theme-toggle')?.click()`);
-    await sleep(300);
+    await setTheme('light');
+    await sleep(200);
 
     // 4. Queue view
-    await cdp.eval(`document.querySelector('#main-nav [data-view="queue"]')?.click()`);
+    await clickNav('Antrean & Draft');
     await sleep(500);
     await capture('queue-desktop', '04-queue-desktop.png');
 
     // 5. Media view
-    await cdp.eval(`document.querySelector('#main-nav [data-view="media"]')?.click()`);
+    await clickNav('Pustaka Media');
     await sleep(500);
     await capture('media-desktop', '05-media-desktop.png');
 
-    // 6. Channels view
-    await cdp.eval(`document.querySelector('#main-nav [data-view="channels"]')?.click()`);
+    // 6. Accounts / Channels view
+    await clickNav('Akun & Integrasi');
     await sleep(500);
     await capture('channels-desktop', '06-channels-desktop.png');
 
     // 7. Analytics view
-    await cdp.eval(`document.querySelector('#main-nav [data-view="analytics"]')?.click()`);
+    await clickNav('Aktivitas & Metrik');
     await sleep(500);
     await capture('analytics-desktop', '07-analytics-desktop.png');
 
-    // 8. Composer modal (editing post with attached PNG media & caption)
-    await cdp.eval(`document.querySelector('#main-nav [data-view="calendar"]')?.click()`);
+    // 8. Composer dialog (editing first scheduled event)
+    await clickNav('Kalender');
     await sleep(400);
-    await cdp.eval(`document.querySelector('.cal-event')?.click()`);
+    await clickRequired(cdp, 'button[aria-label^="Pindahkan "]');
     await sleep(500);
     await capture('composer-modal-desktop', '08-composer-modal-desktop.png');
-    await cdp.eval(`document.querySelector('#btn-close-composer')?.click()`);
+    await clickRequired(cdp, '[data-slot="dialog-close"]');
     await sleep(250);
 
-    // 9. Importer modal (real read-only scan of /Users/mymac/Desktop/Instagram)
-    await cdp.eval(`document.querySelector('#btn-open-importer')?.click()`);
+    // 9. Importer view (full view in React UI)
+    await clickHeaderButton('Impor Siap Upload');
     await sleep(900);
     await capture('importer-modal-desktop', '09-importer-modal-desktop.png');
-    await cdp.eval(`document.querySelector('[data-close-modal="importer-modal"]')?.click()`);
-    await sleep(250);
 
-    // 10. Mobile 390x844 — Calendar
+    // 10. AI Assistant view (desktop)
+    await clickNav('Asisten AI');
+    await sleep(500);
+    await capture('assistant-desktop', '13-assistant-desktop.png');
+
+    // 11. Mobile 390x844 — Calendar
+    await clickNav('Kalender');
+    await sleep(400);
     await setViewport(390, 844, true);
     await sleep(500);
     await capture('calendar-mobile', '10-calendar-mobile.png');
 
-    // 11. Mobile 390x844 — Queue
-    await cdp.eval(`document.querySelector('#main-nav [data-view="queue"]')?.click()`);
+    // 12. Mobile 390x844 — Composer dialog
+    await clickHeaderButton('Buat Postingan');
+    await sleep(500);
+    await capture('composer-mobile', '12-composer-mobile.png');
+    await clickRequired(cdp, '[data-slot="dialog-close"]');
+    await sleep(250);
+
+    // 13. Mobile 390x844 — Queue (sidebar tersembunyi di <lg, pindah tab di viewport desktop)
+    await setViewport(1440, 900, false);
+    await sleep(250);
+    await clickNav('Antrean & Draft');
+    await sleep(400);
+    await setViewport(390, 844, true);
     await sleep(500);
     await capture('queue-mobile', '11-queue-mobile.png');
 
-    // 12. Mobile 390x844 — Composer modal
-    await cdp.eval(`document.querySelector('#btn-new-post-mobile')?.click()`);
-    await sleep(500);
-    await capture('composer-mobile', '12-composer-mobile.png');
-
     fs.writeFileSync(path.join(OUT_DIR, 'audit-report.json'), JSON.stringify(report, null, 2));
     console.log('\nAudit summary:');
+    console.log(`- CDP cookie set: ${report.cdpCookieSet} (proxy fallback active)`);
     console.log(`- Console errors: ${consoleErrors.length}`);
     console.log(`- Page exceptions: ${pageExceptions.length}`);
     console.log(`- Failed HTTP requests: ${failedRequests.length}`);
@@ -426,6 +617,9 @@ async function main() {
     if (chromeProc) {
       chromeProc.kill('SIGTERM');
       await new Promise((r) => chromeProc.once('exit', r)).catch(() => {});
+    }
+    if (proxyServer.listening) {
+      await new Promise((r) => proxyServer.close(r));
     }
     await app.stop();
     fs.rmSync(tmpData, { recursive: true, force: true });

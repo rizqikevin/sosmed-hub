@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -115,43 +115,40 @@ export function ComposerDialog(props: ComposerDialogProps) {
     )
   }, [media, mediaQuery])
 
-  useEffect(() => {
-    if (activeTab !== "global" && !composer.channelIds.includes(activeTab)) {
-      setActiveTab("global")
-    }
-    if (
-      previewChannelId &&
-      !composer.channelIds.includes(previewChannelId)
-    ) {
-      setPreviewChannelId(null)
-    }
-  }, [activeTab, previewChannelId, composer.channelIds])
+  const effectiveActiveTab =
+    activeTab !== "global" && composer.channelIds.includes(activeTab)
+      ? activeTab
+      : "global"
+  const effectivePreviewChannelId =
+    previewChannelId && composer.channelIds.includes(previewChannelId)
+      ? previewChannelId
+      : null
 
   function fieldValue(field: ComposerField): string {
-    if (activeTab === "global") return composer[field]
-    return composer.overrides[activeTab]?.[field] ?? ""
+    if (effectiveActiveTab === "global") return composer[field]
+    return composer.overrides[effectiveActiveTab]?.[field] ?? ""
   }
 
   function setField(field: ComposerField, value: string) {
-    if (activeTab === "global") {
+    if (effectiveActiveTab === "global") {
       updateComposer(field, value)
       return
     }
-    const current = composer.overrides[activeTab] ?? {
+    const current = composer.overrides[effectiveActiveTab] ?? {
       caption: "",
       title: "",
       firstComment: "",
     }
     updateComposer("overrides", {
       ...composer.overrides,
-      [activeTab]: { ...current, [field]: value },
+      [effectiveActiveTab]: { ...current, [field]: value },
     })
   }
 
   const activeChannel =
-    activeTab === "global"
+    effectiveActiveTab === "global"
       ? selectedChannels[0]
-      : selectedChannels.find((ch) => ch.id === activeTab)
+      : selectedChannels.find((ch) => ch.id === effectiveActiveTab)
   const activeSpec = activeChannel
     ? platformMap.get(activeChannel.platform)
     : undefined
@@ -180,7 +177,7 @@ export function ComposerDialog(props: ComposerDialogProps) {
   }, [selectedChannels, composer, platformMap])
 
   const previewChannel =
-    selectedChannels.find((ch) => ch.id === previewChannelId) ??
+    selectedChannels.find((ch) => ch.id === effectivePreviewChannelId) ??
     selectedChannels[0]
   const previewOverride = previewChannel
     ? composer.overrides[previewChannel.id]
@@ -272,8 +269,10 @@ export function ComposerDialog(props: ComposerDialogProps) {
                     type="button"
                     role="tab"
                     size="sm"
-                    aria-selected={activeTab === "global"}
-                    variant={activeTab === "global" ? "secondary" : "ghost"}
+                    aria-selected={effectiveActiveTab === "global"}
+                    variant={
+                      effectiveActiveTab === "global" ? "secondary" : "ghost"
+                    }
                     onClick={() => setActiveTab("global")}
                   >
                     Caption Global
@@ -284,8 +283,10 @@ export function ComposerDialog(props: ComposerDialogProps) {
                       type="button"
                       role="tab"
                       size="sm"
-                      aria-selected={activeTab === channel.id}
-                      variant={activeTab === channel.id ? "secondary" : "ghost"}
+                      aria-selected={effectiveActiveTab === channel.id}
+                      variant={
+                        effectiveActiveTab === channel.id ? "secondary" : "ghost"
+                      }
                       onClick={() => {
                         setActiveTab(channel.id)
                         setPreviewChannelId(channel.id)
@@ -297,9 +298,9 @@ export function ComposerDialog(props: ComposerDialogProps) {
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {activeTab === "global"
+                  {effectiveActiveTab === "global"
                     ? "Berlaku untuk semua channel kecuali yang punya penimpa."
-                    : `Khusus ${activeChannel?.name ?? activeTab}. Kosongkan untuk memakai caption global.`}
+                    : `Khusus ${activeChannel?.name ?? effectiveActiveTab}. Kosongkan untuk memakai caption global.`}
                 </p>
               </div>
 

@@ -574,7 +574,12 @@ async function main() {
     await sleep(900);
     await capture('importer-modal-desktop', '09-importer-modal-desktop.png');
 
-    // 10. AI Assistant view (desktop)
+    // 10. Auto-Reply & DM view (desktop)
+    await clickNav('Auto-Reply & DM');
+    await sleep(500);
+    await capture('automations-desktop', '14-automations-desktop.png');
+
+    // 11. AI Assistant view (desktop)
     await clickNav('Asisten AI');
     await sleep(500);
     await capture('assistant-desktop', '13-assistant-desktop.png');

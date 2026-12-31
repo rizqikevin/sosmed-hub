@@ -3,6 +3,10 @@ import type {
   AssistantActionOutcome,
   AssistantActionProposal,
   AuditLog,
+  AutomationLog,
+  AutomationRule,
+  AutomationSimResult,
+  AutomationStatus,
   Bootstrap,
   MediaAsset,
   Post,
@@ -131,5 +135,65 @@ export async function postAssistantActionCancel(actionId: string): Promise<{
   })
   if (!response.ok)
     await throwResponseError(response, "Gagal membatalkan aksi")
+  return response.json()
+}
+
+export async function loadAutomationsData(): Promise<{
+  status: AutomationStatus
+  rules: AutomationRule[]
+  logs: AutomationLog[]
+}> {
+  const [status, rulesRes, logsRes] = await Promise.all([
+    getJson<AutomationStatus>("/api/automations/status"),
+    getJson<{ rules: AutomationRule[] }>("/api/automations/rules"),
+    getJson<{ logs: AutomationLog[] }>("/api/automations/logs?limit=60"),
+  ])
+  return { status, rules: rulesRes.rules, logs: logsRes.logs }
+}
+
+export async function saveAutomationRule(
+  payload: Record<string, unknown>,
+  id?: string | null
+): Promise<{ rule: AutomationRule }> {
+  const url = id
+    ? `/api/automations/rules/${encodeURIComponent(id)}`
+    : "/api/automations/rules"
+  const response = await fetch(url, {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menyimpan aturan auto-reply")
+  return response.json()
+}
+
+export async function deleteAutomationRule(
+  id: string
+): Promise<{ deleted: boolean }> {
+  const response = await fetch(
+    `/api/automations/rules/${encodeURIComponent(id)}`,
+    { method: "DELETE" }
+  )
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menghapus aturan auto-reply")
+  return response.json()
+}
+
+export async function simulateAutomation(payload: {
+  platform: "instagram" | "facebook"
+  channelId: string
+  mediaId: string
+  commenterName: string
+  commentText: string
+  isNestedReply: boolean
+}): Promise<AutomationSimResult> {
+  const response = await fetch("/api/automations/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menjalankan simulasi komentar")
   return response.json()
 }

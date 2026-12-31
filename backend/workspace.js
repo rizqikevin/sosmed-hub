@@ -5,8 +5,9 @@ const { makeId } = require('../lib/db');
 const { getPlatform, validateForPlatform } = require('../lib/platforms');
 const { resolveEffectiveMode } = require('../lib/publishers');
 const { normalizeBaseUrl, getSigningSecret } = require('../lib/media');
+const { getWebhookVerifyToken, getWebhookAppSecret } = require('../lib/automations');
 
-function buildRuntimeSummary(config, env = process.env) {
+function buildRuntimeSummary(config, env = process.env, meta = null) {
   const pubChk = config.publicBaseUrl
     ? normalizeBaseUrl(config.publicBaseUrl, { requireHttps: true, allowLocal: false })
     : { ok: false };
@@ -18,6 +19,8 @@ function buildRuntimeSummary(config, env = process.env) {
     webhookSecretConfigured: Boolean(String(env.WEBHOOK_SECRET || '').trim()),
     allowLocalWebhooks: Boolean(config.allowLocalWebhooks),
     metaGraphVersion: config.metaGraphVersion || 'v27.0',
+    metaWebhookVerifyTokenConfigured: Boolean(getWebhookVerifyToken(env)),
+    metaWebhookAppSecretConfigured: Boolean(getWebhookAppSecret(env, meta)),
   };
 }
 

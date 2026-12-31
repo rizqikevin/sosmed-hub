@@ -15,7 +15,7 @@ module.exports = function registerWorkspace(router, { db, config, env, meta }) {
       tzLabel: config.tzLabel,
       tzOffsetMinutes: config.tzOffsetMinutes,
       livePublishEnabled: config.livePublishEnabled,
-      runtime: buildRuntimeSummary(config, env),
+      runtime: buildRuntimeSummary(config, env, meta),
       nowUtc: nowUtcIso(),
       nowLocal: utcToLocalParts(new Date(), config.tzOffsetMinutes),
       counts: {
@@ -36,7 +36,7 @@ module.exports = function registerWorkspace(router, { db, config, env, meta }) {
       tzLabel: config.tzLabel,
       tzOffsetMinutes: config.tzOffsetMinutes,
       livePublishEnabled: config.livePublishEnabled,
-      runtime: buildRuntimeSummary(config, env),
+      runtime: buildRuntimeSummary(config, env, meta),
       aiSetupHint: aiSetupHint(config.ai),
       importBaseDir: config.importBaseDir,
       nowLocal: utcToLocalParts(new Date(), config.tzOffsetMinutes),

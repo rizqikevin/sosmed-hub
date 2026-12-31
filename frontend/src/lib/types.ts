@@ -137,6 +137,8 @@ export type Bootstrap = {
     metaGraphVersion?: string
     publicBaseUrlConfigured?: boolean
     webhookSecretConfigured?: boolean
+    metaWebhookVerifyTokenConfigured?: boolean
+    metaWebhookAppSecretConfigured?: boolean
   }
   nowLocal?: DateParts
 }
@@ -303,4 +305,98 @@ export type Channel = {
     label?: string
     enabled: boolean
   }>
+}
+
+export type AutomationPlatform = "all" | "instagram" | "facebook"
+export type AutomationMatchMode = "word" | "contains" | "exact" | "starts_with"
+
+export type AutomationRule = {
+  id: string
+  name: string
+  platform: AutomationPlatform
+  channelId: string
+  targetMediaId: string
+  keywords: string[]
+  matchMode: AutomationMatchMode
+  topLevelOnly: boolean
+  replyCommentEnabled: boolean
+  replyCommentText: string
+  dmEnabled: boolean
+  dmText: string
+  dmLinkUrl: string
+  cooldownMinutes: number
+  priority: number
+  enabled: boolean
+  hitCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type AutomationRuleForm = {
+  id: string | null
+  name: string
+  platform: AutomationPlatform
+  channelId: string
+  targetMediaId: string
+  keywordsText: string
+  matchMode: AutomationMatchMode
+  topLevelOnly: boolean
+  replyCommentEnabled: boolean
+  replyCommentText: string
+  dmEnabled: boolean
+  dmText: string
+  dmLinkUrl: string
+  cooldownMinutes: string
+  priority: string
+  enabled: boolean
+}
+
+export type AutomationLog = {
+  id: string
+  ruleId: string | null
+  ruleName: string
+  channelId: string | null
+  platform: "instagram" | "facebook" | string
+  commentId: string
+  mediaId: string
+  commenterId: string
+  commenterName: string
+  commentText: string
+  matchedKeyword: string
+  mode: "dry_run" | "live" | string
+  source: "webhook" | "simulator" | string
+  commentReplyStatus: "skipped" | "simulated" | "sent" | "failed" | string
+  commentReplyText: string
+  commentReplyId: string
+  commentReplyError: string
+  dmStatus: "skipped" | "simulated" | "sent" | "failed" | string
+  dmText: string
+  dmMessageId: string
+  dmError: string
+  createdAt: string
+}
+
+export type AutomationStatus = {
+  livePublishEnabled: boolean
+  verifyTokenConfigured: boolean
+  appSecretConfigured: boolean
+  webhookUrl: string
+  metaGraphVersion: string
+  liveChannelsCount: number
+  stats: {
+    rulesTotal: number
+    rulesActive: number
+    commentReplies: number
+    dmSent: number
+    failed: number
+  }
+}
+
+export type AutomationSimResult = {
+  status: "matched" | "no_match" | "ignored" | "duplicate" | "cooldown" | string
+  reason?: string
+  mode?: "dry_run" | "live" | string
+  matchedKeyword?: string
+  rule?: AutomationRule
+  log?: AutomationLog
 }

@@ -24,6 +24,7 @@ import {
 } from "@/components/dashboard-boards"
 import { AppDialogs } from "@/components/app-dialogs"
 import { AssistantBoard } from "@/components/assistant-board"
+import { AutomationsBoard } from "@/components/automations-board"
 import { useAssistant } from "@/hooks/use-assistant"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useDashboard } from "@/hooks/use-dashboard"
@@ -319,7 +320,11 @@ export function App() {
                       ? "Akun & Integrasi"
                       : view === "analytics"
                         ? "Aktivitas & Metrik"
-                        : view === "assistant" ? "Asisten AI" : "Importer"}
+                        : view === "automations"
+                          ? "Auto-Reply & DM"
+                          : view === "assistant"
+                            ? "Asisten AI"
+                            : "Importer"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {view === "calendar"
@@ -332,9 +337,11 @@ export function App() {
                       ? "Atur channel, status koneksi, dan integrasi Meta."
                       : view === "analytics"
                         ? "Ringkasan aktual dari database lokal dan log audit publikasi."
-                        : view === "assistant"
-                          ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
-                          : "Muat paket Siap Upload ke Composer."}
+                        : view === "automations"
+                          ? "Balas komentar dan kirim Private Reply/DM otomatis untuk Instagram & Facebook."
+                          : view === "assistant"
+                            ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
+                            : "Muat paket Siap Upload ke Composer."}
             </p>
             </div>
           </div>
@@ -425,7 +432,12 @@ export function App() {
               </CardContent>
             </Card>
           )}
-          {view === "assistant" ? (
+          {view === "automations" ? (
+            <AutomationsBoard
+              channels={data?.channels ?? []}
+              tzLabel={data?.tzLabel ?? "WIB"}
+            />
+          ) : view === "assistant" ? (
             <AssistantBoard
               assistant={assistant}
               tzLabel={data?.tzLabel ?? "WIB"}

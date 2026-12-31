@@ -20,6 +20,7 @@ const registerWorkspace = require('./routes/workspace');
 const registerAi = require('./routes/ai');
 const registerAssistant = require('./routes/assistant');
 const registerTelegram = require('./routes/telegram');
+const registerAutomations = require('./routes/automations');
 
 function createApp(overrides = {}) {
   const config = getConfig(overrides);
@@ -73,6 +74,8 @@ function createApp(overrides = {}) {
     }
   });
 
+  // Register Meta webhook routes before meta.registerRoutes catch-all on /api/meta/*
+  registerAutomations(router, { db, config, env, meta, fetchImpl: overrides.fetchImpl });
   meta.registerRoutes(router);
   registerWorkspace(router, { db, config, env, meta });
   registerAi(router, { config, fetchImpl: overrides.fetchImpl });

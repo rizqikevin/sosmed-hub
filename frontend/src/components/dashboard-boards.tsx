@@ -1,6 +1,7 @@
 import { useState } from "react"
 import {
   Activity,
+  Bot,
   CalendarDays,
   Image,
   Layers3,
@@ -36,6 +37,7 @@ export const navItems = [
   { view: "media", label: "Pustaka Media", icon: Image },
   { view: "accounts", label: "Akun & Integrasi", icon: Radio },
   { view: "analytics", label: "Aktivitas & Metrik", icon: Activity },
+  { view: "automations", label: "Auto-Reply & DM", icon: Bot },
   { view: "assistant", label: "Asisten AI", icon: MessageSquare },
 ] as const
 

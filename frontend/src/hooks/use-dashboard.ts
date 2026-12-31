@@ -34,7 +34,14 @@ import type {
 } from "@/lib/types"
 
 export type DashboardView =
-  "calendar" | "queue" | "media" | "accounts" | "analytics" | "importer" | "assistant"
+  | "calendar"
+  | "queue"
+  | "media"
+  | "accounts"
+  | "analytics"
+  | "importer"
+  | "assistant"
+  | "automations"
 
 export function useDashboard() {
   const [data, setData] = useState<Bootstrap | null>(null)

@@ -173,8 +173,29 @@ export function AutomationsBoard({
   }, [])
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let cancelled = false
+    loadAutomationsData()
+      .then((next) => {
+        if (cancelled) return
+        setStatus(next.status)
+        setRules(next.rules)
+        setLogs(next.logs)
+        setError(null)
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Gagal memuat data auto-reply."
+          )
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function handleCopyWebhook() {
     if (!status?.webhookUrl) return

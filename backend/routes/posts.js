@@ -211,6 +211,14 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
     const targetsInput = Array.isArray(body.targets) ? body.targets : null;
     const now = nowUtcIso();
 
+    if (mediaIds) {
+      for (const mid of mediaIds) {
+        if (!db.prepare('SELECT id FROM media_assets WHERE id = ?').get(mid)) {
+          return sendError(res, 400, `Media tidak ditemukan: ${mid}`);
+        }
+      }
+    }
+
     const effectiveMediaCount = mediaIds
       ? mediaIds.length
       : db.prepare('SELECT COUNT(*) AS c FROM post_media WHERE post_id = ?').get(postId).c;
@@ -244,9 +252,7 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       if (mediaIds) {
         db.prepare('DELETE FROM post_media WHERE post_id = ?').run(postId);
         mediaIds.forEach((mid, idx) => {
-          if (db.prepare('SELECT id FROM media_assets WHERE id = ?').get(mid)) {
-            db.prepare('INSERT INTO post_media (post_id, media_id, position) VALUES (?, ?, ?)').run(postId, mid, idx);
-          }
+          db.prepare('INSERT INTO post_media (post_id, media_id, position) VALUES (?, ?, ?)').run(postId, mid, idx);
         });
       }
 

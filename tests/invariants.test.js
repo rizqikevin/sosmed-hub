@@ -783,3 +783,65 @@ test('INV-13: runtime summary hides secrets, live Meta blocks media without PUBL
   assert.ok(wf.nodes.some((n) => n.name === 'FB Video, Photo & Feed'));
   assert.ok(wf.nodes.some((n) => n.name === 'Commit Idempotency'));
 });
+
+test('INV-14: PUT /api/posts/:id rejects invalid mediaId with 400 and preserves existing post_media', async () => {
+  const { app, cleanup } = makeTempApp();
+  try {
+    const { baseUrl, fetch } = await startHttp(app);
+
+    const upRes = await fetch(`${baseUrl}/api/media/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataBase64: tinyPngBuffer().toString('base64'), originalName: 'keep.png' }),
+    });
+    assert.equal(upRes.status, 201);
+    const media = (await upRes.json()).media;
+
+    const createRes = await fetch(`${baseUrl}/api/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Keep Media Post',
+        globalCaption: 'Initial caption',
+        mediaIds: [media.id],
+        action: 'draft',
+        targets: [{ channelId: 'ch_ig_edutech' }],
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const post = (await createRes.json()).post;
+    assert.deepEqual(
+      post.media.map((m) => m.id),
+      [media.id]
+    );
+
+    const missingId = 'med_tidak_ada_999';
+    const putRes = await fetch(`${baseUrl}/api/posts/${post.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Should Not Update',
+        mediaIds: [media.id, missingId],
+      }),
+    });
+    assert.equal(putRes.status, 400);
+    const errBody = await putRes.json();
+    assert.equal(errBody.error, `Media tidak ditemukan: ${missingId}`);
+
+    const afterRes = await fetch(`${baseUrl}/api/posts/${post.id}`);
+    assert.equal(afterRes.status, 200);
+    const afterPost = (await afterRes.json()).post;
+    assert.equal(afterPost.title, 'Keep Media Post');
+    assert.deepEqual(
+      afterPost.media.map((m) => m.id),
+      [media.id]
+    );
+    const relRows = app.db.prepare('SELECT media_id FROM post_media WHERE post_id = ?').all(post.id);
+    assert.deepEqual(
+      relRows.map((r) => r.media_id),
+      [media.id]
+    );
+  } finally {
+    await cleanup();
+  }
+});

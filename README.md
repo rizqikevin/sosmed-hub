@@ -1,72 +1,150 @@
 # SosmedHub
 
-Aplikasi lokal pengelolaan & penjadwalan akun media sosial lintas platform yang terinspirasi dari [Postiz](https://postiz.com/), dibangun ringan tanpa Docker/PostgreSQL/Redis sehingga hemat RAM di MacBook Air.
+Aplikasi **local-first** untuk mengelola, menjadwalkan, dan mengotomatiskan konten lintas platform (Instagram, Facebook Page, Threads, serta channel webhook seperti TikTok/YouTube/X/LinkedIn). Backend memakai **Node.js `>=22.5.0` + Express 5 + SQLite bawaan (`node:sqlite`)**, frontend memakai **React + TypeScript + Vite + Tailwind CSS v4** yang di-build statis ke `public/react/`, dan integrasi otomasi berjalan bersama **self-hosted n8n** lewat Docker Compose.
+
+Mode default aman: `LIVE_PUBLISH_ENABLED=false` (dry-run, tanpa outbound posting).
+
+## Arsitektur
+
+```text
+Browser (Desktop 1440px / Mobile 390px, light & dark)
+        │  HTTP :4310
+        ▼
+Express 5 (backend/app.js)
+  ├── Static React SPA           ──► public/react/ (hasil npm run frontend:build)
+  ├── REST API /api/*            ──► workspace, posts, targets, channels, media,
+  │                                  ai, assistant, automations, telegram, meta
+  ├── Google OAuth / sesi owner  ──► lib/auth.js (semua API internal butuh sesi)
+  ├── SQLite                     ──► DATA_DIR/sosmed-hub.db + media/
+  ├── Import Siap Upload (ro)    ──► IMPORT_BASE_DIR
+  ├── Telegram Bot API & webhook ──► /api/telegram/webhook
+  └── Meta Graph API + webhook   ──► /api/meta/webhook, OAuth, signed public media
+                                       │
+        Docker network eksternal sosmedhub-net
+                                       ▼
+        sosmedhub-n8n (:3.7.7)  ◄──►  sosmedhub-n8n-runners (:3.7.7, external)
+        n8n/data (persisten) + n8n/workflows (read-only)
+```
+
+### Struktur utama
+
+```text
+backend/         # Express 5: app.js, http.js, ai.js, assistant-*.js, routes/*
+frontend/        # React + Vite; hasil build masuk ke public/react/
+lib/             # Domain tanpa framework: auth, config, db, automations, telegram,
+                 # meta-connect, publishers, scheduler, importer, media, export
+public/react/    # SPA statis yang dilayani Express & container Docker
+n8n/             # docker-compose.yml, .env.example, data/, workflows/, scripts/
+tests/           # node --test tests/*.test.js + visual-audit.mjs (CDP)
+data/            # SQLite & file runtime (volume persisten)
+import/          # Paket "Siap Upload" (di-mount :ro di Docker)
+```
+
+### Integrasi Docker Compose
+
+- `docker-compose.yml` membangun image `sosmed-hub:local` (`Dockerfile`, `node:22-bookworm-slim` + `ffmpeg`), mengekspos `4310:4310`, memakai `env_file: .env` dengan override `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=4310`, `DATA_DIR=/app/data`, `IMPORT_BASE_DIR=/app/import`, volume `./data:/app/data` dan `./import:/app/import:ro`, serta network `default` + `sosmedhub-net`.
+- `n8n/docker-compose.yml` memakai image terpin `docker.n8n.io/n8nio/n8n:3.7.7` (`container_name: sosmedhub-n8n`), SQLite (`DB_TYPE=sqlite`), healthcheck `/healthz`, bind lokal `127.0.0.1:${N8N_PORT:-5678}:5678`, `extra_hosts: host.docker.internal:host-gateway`, volume `./data:/home/node/.n8n` dan `./workflows:/workflows:ro`, serta network eksternal **`sosmedhub-net`** (`external: true`).
+- Task runner eksternal `n8nio/runners:3.7.7` (`container_name: sosmedhub-n8n-runners`) berjalan sebagai sidecar dengan `N8N_RUNNERS_MODE=external`, `depends_on: n8n: service_healthy`, dan `N8N_RUNNERS_AUTH_TOKEN` bersama.
+- Workflow bawaan `n8n/workflows/sosmedhub-webhook-receiver.json` (*SosmedHub Webhook Receiver*) menangani verifikasi HMAC & idempotensi, routing platform (IG Reels/Image, FB Video/Photo/Feed, TikTok, YouTube Shorts, Threads), dan handoff ke n8n/SosmedHub.
 
 ## Fitur Utama
 
-- **Kalender Konten (WIB / UTC+7):** Tampilan Bulan & Minggu, filter platform, klik cepat tanggal kosong, dan seret-lepas (*drag & drop*) untuk memindahkan jadwal antar hari.
-- **Multi-Channel Composer + Live Preview:** Tulis caption global atau sesuaikan khusus per platform (Instagram Reels, Facebook Pro, TikTok, Threads, YouTube Shorts, X, LinkedIn) dengan penghitung karakter, deteksi hashtag, peringatan `*markdown*` literal di Instagram, dan pratinjau kartu langsung.
-- **Antrean Slot Otomatis:** Atur jadwal mingguan berulang per channel; tombol **Masuk Antrean / Isi Slot Kosong** otomatis memilih slot kosong berikutnya tanpa bentrok.
-- **Pustaka Media Lokal:** Unggah gambar/video (PNG, JPG, WebP, GIF, MP4, MOV · maks 50 MB) dengan validasi *magic-byte*, deduplikasi SHA-256, dan pembacaan dimensi/durasi otomatis via `ffprobe`.
-- **Impor Paket `Siap Upload/` (Read-Only):** Memindai folder lokal (`IMPORT_BASE_DIR`, default `/Users/mymac/Desktop/Instagram`) untuk memuat `Caption.txt` dan media langsung ke draft composer.
-- **Akun & Integrasi Aman:** Default berjalan dalam **Mode Simulasi Aman (Dry-Run)**. Token Meta Graph API tidak pernah disimpan di database atau dikirim ke browser—hanya direferensikan lewat nama environment variable di `.env`. Mendukung Webhook HTTPS bertanda tangan HMAC-SHA256 untuk TikTok/YouTube/X/LinkedIn (mis. via n8n/Make).
-- **Ekspor & Cadangan:** Unduh jadwal sebagai CSV (aman dari formula injection) atau backup penuh JSON, serta pulihkan kembali secara atomik.
-- **Aktivitas & Metrik Jujur:** Log audit publikasi (hash payload, mode `dry_run`/`live`/`webhook`) dan pencatatan metrik aktual manual dengan kalkulasi Engagement Rate bebas pembagian nol.
+- **Kalender Konten (WIB / UTC+7):** Tampilan Bulan & Minggu, filter platform, klik cepat tanggal kosong, *drag & drop* antar hari.
+- **Multi-Channel Composer + Live Preview:** Caption global atau per channel (Instagram Reels, Facebook Pro, TikTok, Threads, YouTube Shorts, X, LinkedIn), penghitung karakter, deteksi hashtag, peringatan `*markdown*` literal di Instagram, komentar pertama, dan pratinjau langsung.
+- **Antrean Slot Otomatis:** Jadwal mingguan berulang per channel; **Masuk Antrean / Isi Slot Kosong** memilih slot kosong berikutnya tanpa bentrok.
+- **Pustaka Media Lokal:** Unggah gambar/video (PNG, JPG, WebP, GIF, MP4, MOV · maks 50 MB) dengan validasi *magic-byte*, deduplikasi SHA-256, serta pembacaan dimensi/durasi via `ffprobe`.
+- **Impor Paket `Siap Upload/` (Read-Only):** Memindai `IMPORT_BASE_DIR` untuk memuat `Caption.txt` dan media ke draft composer.
+- **Akun & Integrasi:** OAuth Meta (Facebook Page & Instagram profesional, Threads) dengan token tersimpan di vault lokal terenkripsi (`META_VAULT_KEY`); mode channel `dry_run`, `live`, atau `webhook` (HMAC-SHA256), serta URL media publik bertanda tangan `/api/public/media/:id/:exp/:sig/:filename`.
+- **Asisten AI (Chat & Planner):** Endpoint OpenAI-compatible (`/responses` dengan `web_search`, fallback `/chat/completions` + berita RSS) untuk chat, riset/sumber, rencana konten 7 hari yang dapat dikonfirmasi menjadi draft, dan *action shortcuts* (penjadwalan, publish, metrik, channel, slot, impor, demo). Semua aksi butuh konfirmasi terpisah dengan tingkat risiko; aksi berisiko tinggi wajib konfirmasi eksplisit. Kunci AI hanya di server.
+- **Bot Telegram & Workflow:** Webhook `/api/telegram/webhook` dengan `X-Telegram-Bot-Api-Secret-Token`, allowlist chat/user, deduplikasi `update_id`, serta notifikasi publikasi. Perintah: `/status`, `/antrean`, `/jadwal Judul | YYYY-MM-DD HH:mm|next | Caption`, `/batal <id|nomor>`, `/hapus <id|nomor>` (konfirmasi 2 langkah), `/riset <topik>`, `/run`, `/ai <pesan>` (pesan teks biasa juga masuk ke Asisten AI), `/ya`, `/ya konfirmasi`, `/tidak`, `/reset`, `/help`.
+- **Auto-Reply & DM Instagram / Facebook:** Aturan keyword (`word`/`contains`/`exact`/`starts_with`), prioritas, cooldown, filter komentar top-level dan media tertentu; balas komentar dan/atau kirim DM beserta link. Menerima Meta webhook `GET/POST /api/meta/webhook` (challenge `META_WEBHOOK_VERIFY_TOKEN` + verifikasi `X-Hub-Signature-256`), dilengkapi simulator dry-run (`/api/automations/simulate`), status/rules/logs (`/api/automations/*`), dan notifikasi Telegram.
+- **Ekspor & Cadangan:** CSV jadwal (aman dari formula injection), backup penuh JSON, dan pemulihan atomik.
+- **Aktivitas & Metrik Jujur:** Log audit publikasi (hash payload, mode `dry_run`/`live`/`webhook`) dan pencatatan metrik aktual manual dengan Engagement Rate bebas pembagian nol.
 
-## Persyaratan
+## Konfigurasi Environment
 
-- Node.js `>= 22.5.0` (diuji pada `v26.10.0` dengan `node:sqlite` bawaan).
-- Backend memakai Express 5 untuk routing, middleware, static files, dan error handling.
-- Opsional: `ffmpeg`/`ffprobe` untuk deteksi otomatis resolusi dan durasi video.
+Salin `.env.example` → `.env` dan `n8n/.env.example` → `n8n/.env`, lalu isi nilai asli secara lokal. **Jangan pernah commit `.env`, `n8n/.env`, `data/`, atau `n8n/data/`, dan jangan menaruh secret di README atau log.**
+
+### `.env` (root) — seluruh variabel dari `.env.example`
+
+| Grup | Variabel | Catatan / Default |
+|---|---|---|
+| Login Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Wajib untuk login pemilik; callback `https://sosmedhub.rizqikevin.my.id/auth/google/callback` |
+| Server & zona waktu | `PORT` (`4310`), `HOST` (`127.0.0.1`), `TZ_OFFSET_MINUTES` (`420` = WIB) | Di Docker di-override ke `HOST=0.0.0.0`; `DATA_DIR` di-set `/app/data` oleh `docker-compose.yml` |
+| Live Guard | `LIVE_PUBLISH_ENABLED` (`false`) | Harus `"true"` secara eksplisit untuk publikasi nyata |
+| AI (OpenAI-compatible) | `AI_BASE_URL` (`https://api.openai.com/v1`), `AI_API_KEY`, `AI_MODEL` (`gpt-4o-mini`), `AI_TIMEOUT_MS` (`45000`) | Server-side saja; mendukung OpenAI, 9router, atau gateway kompatibel |
+| Meta Graph & media publik | `META_GRAPH_VERSION` (`v27.0`), `PUBLIC_BASE_URL`, `PUBLIC_MEDIA_SECRET`, `PUBLIC_MEDIA_TTL_SEC` (`3600`) | `PUBLIC_BASE_URL` wajib untuk publikasi Meta langsung; bila `PUBLIC_MEDIA_SECRET` kosong, fallback ke `WEBHOOK_SECRET`; keduanya kosong ⇒ `/api/public/media/*` gagal tertutup (403) |
+| OAuth & vault Meta | `META_VAULT_KEY`, `META_APP_ID`, `META_APP_SECRET`, `META_CONFIG_ID`, `THREADS_APP_ID`, `THREADS_APP_SECRET` | `META_VAULT_KEY` = kunci lokal 32 byte (`openssl rand -base64 32`), dibuat sekali |
+| Token Meta opsional | `IG_ACCESS_TOKEN`, `IG_USER_ID`, `FB_PAGE_ACCESS_TOKEN`, `FB_PAGE_ID`, `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID` | Direferensikan oleh nama di Akun & Integrasi, tidak pernah dikirim ke UI |
+| Webhook & n8n | `WEBHOOK_SECRET`, `ALLOW_LOCAL_WEBHOOKS` (`false`), `WEBHOOK_LOCAL_MEDIA_BASE` | `WEBHOOK_SECRET` harus sama dengan `SOSMEDHUB_WEBHOOK_SECRET` di `n8n/.env`; URL webhook non-HTTPS publik tetap diblokir meski `ALLOW_LOCAL_WEBHOOKS=true`; `WEBHOOK_LOCAL_MEDIA_BASE` dipakai saat n8n lokal mengunduh media (mis. `http://host.docker.internal:4310`) |
+| Importer | `IMPORT_BASE_DIR` (`/Users/mymac/Desktop/Instagram`) | Folder lokal "Siap Upload" (read-only di Docker) |
+| Telegram Bot | `TELEGRAM_ENABLED` (`false`), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ALLOWED_USER_IDS`, `TELEGRAM_WEBHOOK_SECRET` | `TELEGRAM_ALLOWED_USER_IDS` dipisah koma; jika kosong hanya `TELEGRAM_CHAT_ID` yang diizinkan; `TELEGRAM_WEBHOOK_SECRET` wajib untuk `/api/telegram/webhook` dan harus sama dengan `secret_token` saat `setWebhook` |
+| Meta Webhook Auto-Reply | `META_WEBHOOK_VERIFY_TOKEN`, `META_WEBHOOK_APP_SECRET`, `META_WEBHOOK_BASE_URL` | `META_WEBHOOK_VERIFY_TOKEN` untuk challenge GET; `META_WEBHOOK_APP_SECRET` untuk `X-Hub-Signature-256` (fallback ke vault / `META_APP_SECRET`); `META_WEBHOOK_BASE_URL` fallback ke `PUBLIC_BASE_URL` |
+
+### `n8n/.env` — seluruh variabel dari `n8n/.env.example`
+
+| Variabel | Catatan / Default |
+|---|---|
+| `N8N_PORT` (`5678`), `N8N_HOST` (`localhost`), `N8N_PROTOCOL` (`http`), `N8N_WEBHOOK_URL` (`http://localhost:5678/`) | Di produksi pakai URL HTTPS Cloudflare Tunnel dengan trailing slash |
+| `N8N_ENCRYPTION_KEY` | Wajib; menjaga credential terenkripsi di `n8n/data`. Hilang ⇒ credential tidak terbaca |
+| `SOSMEDHUB_WEBHOOK_SECRET` | **Harus sama** dengan `WEBHOOK_SECRET` di `../.env` |
+| `N8N_RUNNERS_AUTH_TOKEN` | Token bersama antara `sosmedhub-n8n` dan `sosmedhub-n8n-runners` |
+| `META_GRAPH_VERSION` (`v27.0`), `IG_USER_ID`, `IG_ACCESS_TOKEN`, `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN`, `THREADS_USER_ID`, `THREADS_ACCESS_TOKEN` | Opsional, dipakai workflow *SosmedHub Webhook Receiver* (tidak ditaruh di JSON workflow) |
+
+Selain dari `.env`, `n8n/docker-compose.yml` menetapkan langsung `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, `N8N_RUNNERS_MODE=external`, `N8N_RUNNERS_BROKER_LISTEN_ADDRESS=0.0.0.0`, `DB_TYPE=sqlite`, `NODE_OPTIONS=--max-old-space-size=512`, `EXECUTIONS_DATA_PRUNE=true`, `EXECUTIONS_DATA_MAX_AGE=168`, `N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true`, serta `TZ`/`GENERIC_TIMEZONE=Asia/Jakarta`.
 
 ## Cara Menjalankan
 
+### Lokal (tanpa Docker)
+
 ```bash
 cd /Users/mymac/Documents/project_kevin/sosmed-hub
-npm start
+npm start              # produksi: http://localhost:4310
+npm run dev            # watch backend
+npm run frontend:dev   # dev server Vite
+npm run frontend:build # build frontend ke public/react/
 ```
 
-Siapkan `.env` dari `.env.example` tanpa menimpa konfigurasi lama. Isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` untuk klien web khusus SosmedHub. Daftarkan callback `https://sosmedhub.rizqikevin.my.id/auth/google/callback` di Google Cloud. Mulai ulang setelah konfigurasi berubah.
+Siapkan `.env` tanpa menimpa konfigurasi lama dan isi `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`. Hanya akun pemilik terverifikasi di `lib/auth.js` yang dapat masuk; semua API internal memerlukan sesi. Untuk akses HTTPS, arahkan tunnel (mis. Cloudflare Tunnel) ke port `4310`.
 
-Buka https://sosmedhub.rizqikevin.my.id melalui tunnel ke port 4310. Hanya akun pemilik terverifikasi di `lib/auth.js` yang dapat masuk. Sesi berakhir setelah 12 jam, saat keluar, atau ketika server dimulai ulang. Semua API internal memerlukan sesi, termasuk health dan ekspor. URL media bertanda tangan tetap tersedia hingga kedaluwarsa.
-
-## Struktur Backend
-
-Backend Express berada di `backend/`: `app.js` sebagai entrypoint, `routes/` untuk domain HTTP, dan `http.js` untuk response/error middleware. Modul domain di `lib/` tidak bergantung pada framework.
-
-### AI content assistant
-
-Composer mendukung generate dan improve judul, caption, komentar pertama, serta hashtag melalui endpoint OpenAI-compatible. Konfigurasi tetap server-side:
-
-```env
-AI_BASE_URL=https://api.openai.com/v1
-AI_API_KEY=your-key
-AI_MODEL=gpt-4o-mini
-```
-
-Untuk 9router, isi `AI_BASE_URL` dengan base URL 9router dan model yang tersedia di akun. API key tidak pernah dikirim ke browser. AI hanya mengisi draft Composer; publikasi tetap memerlukan aksi pengguna.
-
-## Menjalankan Uji Invariant
+### Docker Compose
 
 ```bash
-npm test
+# Pastikan network eksternal sosmedhub-net ada (dibuat otomatis oleh compose root)
+docker network create sosmedhub-net 2>/dev/null || true
+
+docker compose up -d --build
+docker compose ps && docker compose logs --tail=30 sosmed-hub
+
+# n8n + task-runner (image terpin 3.7.7)
+docker compose -f n8n/docker-compose.yml pull n8n
+docker compose -f n8n/docker-compose.yml up -d n8n
 ```
 
-## Mengaktifkan Live Publish (Opsional)
+> **Penting:** `n8n/data/` berisi database SQLite & credential terenkripsi n8n. Jangan menghapusnya saat recreate/pull image; demikian pula `data/` untuk SQLite SosmedHub.
 
-1. Salin `.env.example` menjadi `.env`.
-2. Ubah `LIVE_PUBLISH_ENABLED=true` dan isi environment variable yang dibutuhkan (mis. `IG_ACCESS_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `THREADS_ACCESS_TOKEN`, atau `WEBHOOK_SECRET`).
-3. Atur mode channel di tab **Akun & Integrasi** dan isi `Account / Page ID` atau `URL Webhook HTTPS`.
+## Pengembangan & Pengujian
 
-> **Catatan:** Instagram Graph API resmi memerlukan URL media publik HTTPS (file lokal perlu diekspos melalui CDN/storage publik). Selama `LIVE_PUBLISH_ENABLED=false`, seluruh eksekusi hanya berjalan sebagai simulasi lokal (`dry_run`).
+| Tujuan | Perintah |
+|---|---|
+| Unit & integration test (Node test runner) | `npm test` |
+| Lint frontend (ESLint) | `npm --prefix frontend run lint` |
+| Typecheck frontend (`tsc --noEmit`) | `npm --prefix frontend run typecheck` |
+| Build frontend (`tsc -b && vite build` → `public/react/`) | `npm --prefix frontend run build` (atau `npm run frontend:build`) |
+| Audit visual & responsif (CDP: 1440px/390px, light/dark) | `npm run audit:visual` |
+| Rebuild & jalankan container utama | `docker compose up -d --build` |
+| Pull & recreate container n8n | `docker compose -f n8n/docker-compose.yml pull n8n && docker compose -f n8n/docker-compose.yml up -d n8n` |
 
-## Publikasi Meta langsung
+Setelah mengubah `frontend/`, wajib build ulang ke `public/react/` dan menjalankan `npm run audit:visual` (seluruh view `[OK]`, tanpa overflow/console error/failed request). Lihat `AGENT.md` dan `SYSTEM-DESIGN.md` untuk kontrak pengembangan lengkap.
 
-Di Akun & Integrasi, buka Hubungkan akun Meta. Gunakan App ID dan App Secret Facebook untuk Page dan Instagram profesional yang tertaut. Threads memakai Threads App ID dan Threads App Secret sendiri. URL callback harus persis sama dengan yang ditampilkan di SosmedHub.
+## Catatan Keamanan
 
-- Facebook dan Instagram menggunakan `https://sosmedhub.rizqikevin.my.id/auth/meta/facebook/callback`. Izin yang diminta adalah pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic dan instagram_content_publish. Jika memakai Facebook Login for Business, isi META_CONFIG_ID dengan konfigurasi yang menyediakan izin tersebut.
-- Threads menggunakan `https://sosmedhub.rizqikevin.my.id/auth/meta/threads/callback` dan izin threads_basic serta threads_content_publish.
+- **`N8N_BLOCK_ENV_ACCESS_IN_NODE=false`** memberi izin Code node membaca `$env` (termasuk kredensial yang diinjeksikan compose); **`NODE_FUNCTION_ALLOW_BUILTIN=crypto`** diperlukan agar Code node dapat memverifikasi tanda tangan HMAC-SHA256. Keduanya hanya aman pada instance n8n lokal/private: port tetap di-bind `127.0.0.1`, ekspos keluar hanya melalui Cloudflare Tunnel atau Tailscale, dan jangan berikan akses editor ke pihak lain.
+- **Rotasi credential sebelum produksi:** putar `N8N_ENCRYPTION_KEY`, `N8N_RUNNERS_AUTH_TOKEN`, `SOSMEDHUB_WEBHOOK_SECRET`/`WEBHOOK_SECRET`, `TELEGRAM_WEBHOOK_SECRET` dan token bot Telegram, `META_VAULT_KEY` beserta token OAuth/Meta, `AI_API_KEY`, serta `GOOGLE_CLIENT_SECRET`. Pastikan `WEBHOOK_SECRET` dan `SOSMEDHUB_WEBHOOK_SECRET` tetap sinkron setelah rotasi; mengganti `N8N_ENCRYPTION_KEY` membuat credential lama di n8n tidak terbaca.
+- Token Meta manual dari `.env` tidak pernah disimpan di database atau dikirim ke browser—hanya direferensikan lewat nama variabel environment—sedangkan token OAuth Meta disimpan terenkripsi AES-256-GCM di tabel `meta_vault` SQLite menggunakan `META_VAULT_KEY` (dan tetap tidak pernah dikirim ke browser). Ekspor JSON tidak menyertakan token. `LIVE_PUBLISH_ENABLED=false` menjaga seluruh publikasi tetap simulasi; URL media publik hanya valid selama `PUBLIC_MEDIA_TTL_SEC` dan ditolak (403) bila secret tidak dikonfigurasi.
 
-Simpan META_VAULT_KEY dan database SQLite secara terpisah. Ekspor JSON tidak menyertakan token. Tombol Putuskan koneksi menghapus token lokal. Cabut akses di Meta untuk membatalkan izin aplikasi di sisi penyedia.
+## Publikasi Meta Langsung (Opsional)
 
-Sesudah login, pilih Aktifkan channel live untuk setiap akun tujuan. Periksa nama dan mode sebelum menjadwalkan. Gunakan satu media per target, kecuali Reels dengan sampul. Komentar pertama memerlukan izin tambahan. Untuk jadwal, Mac harus menyala dan server serta tunnel berjalan. Jika token kedaluwarsa, hubungkan akun yang sama lagi. Periksa akun sebelum mengulangi pengiriman yang tidak pasti.
+1. Isi `META_APP_ID`/`META_APP_SECRET` (dan `META_CONFIG_ID` bila memakai Facebook Login for Business), `THREADS_APP_ID`/`THREADS_APP_SECRET`, `META_VAULT_KEY`, `PUBLIC_BASE_URL`, `PUBLIC_MEDIA_SECRET`, lalu set `LIVE_PUBLISH_ENABLED=true`.
+2. Di **Akun & Integrasi**, hubungkan akun Meta. Callback Facebook & Instagram: `https://sosmedhub.rizqikevin.my.id/auth/meta/facebook/callback` (izin `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`). Callback Threads: `https://sosmedhub.rizqikevin.my.id/auth/meta/threads/callback` (izin `threads_basic`, `threads_content_publish`).
+3. Aktifkan channel live per akun tujuan, periksa nama & mode sebelum menjadwalkan, dan simpan `META_VAULT_KEY` terpisah dari backup database. Cabut akses di Meta untuk membatalkan izin aplikasi di sisi penyedia; jika token kedaluwarsa, hubungkan ulang akun yang sama dan periksa status sebelum mengulang pengiriman yang tidak pasti.

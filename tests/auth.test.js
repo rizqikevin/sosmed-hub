@@ -37,3 +37,17 @@ test('Owner session, origin guard and logout revocation',async t=>{
   assert.equal((await fetch(base+'/auth/logout',{method:'POST',redirect:'manual',headers:{cookie,origin}})).status,303);
   assert.equal((await read()).status,401);
 });
+test('Only POST /api/telegram/webhook bypasses Google session auth',async t=>{
+  const base=await setup(t);
+  for(const [method,p] of [['GET','/api/telegram/status'],['POST','/api/telegram/test'],['GET','/api/telegram/webhook']]){
+    const r=await fetch(base+p,{method});
+    assert.equal(r.status,401,method+' '+p);
+    const body=await r.json();
+    assert.equal(body.error,'Silakan login.');
+  }
+  const hook=await fetch(base+'/api/telegram/webhook',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+  assert.ok([401,503].includes(hook.status));
+  const hookBody=await hook.json();
+  assert.notEqual(hookBody.error,'Silakan login.');
+  assert.match(hookBody.error,/TELEGRAM_WEBHOOK_SECRET|Secret token webhook Telegram/);
+});

@@ -151,7 +151,7 @@ async function ask(fetchImpl, ai, input, platforms, today) {
   };
 }
 
-module.exports = function register(router, { db, config, env = process.env, fetchImpl = fetch }) {
+function register(router, { db, config, env = process.env, fetchImpl = fetch }) {
   db.exec(`CREATE TABLE IF NOT EXISTS assistant_plans (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, channel TEXT NOT NULL,
     items TEXT NOT NULL, confirmed INTEGER DEFAULT 0, expires INTEGER NOT NULL, post_ids TEXT
@@ -352,4 +352,11 @@ module.exports = function register(router, { db, config, env = process.env, fetc
     db.prepare("UPDATE assistant_actions SET status='cancelled' WHERE id=? AND owner=? AND status='pending'").run(row.id, req.sessionId);
     return sendJson(res, 200, { actionId: row.id, status: 'cancelled' });
   });
-};
+}
+
+register.ask = ask;
+register.readItems = readItems;
+register.day = day;
+register.validText = validText;
+
+module.exports = register;

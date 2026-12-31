@@ -19,6 +19,7 @@ const registerMedia = require('./routes/media');
 const registerWorkspace = require('./routes/workspace');
 const registerAi = require('./routes/ai');
 const registerAssistant = require('./routes/assistant');
+const registerTelegram = require('./routes/telegram');
 
 function createApp(overrides = {}) {
   const config = getConfig(overrides);
@@ -76,6 +77,7 @@ function createApp(overrides = {}) {
   registerWorkspace(router, { db, config, env, meta });
   registerAi(router, { config, fetchImpl: overrides.fetchImpl });
   registerAssistant(router, { db, config, env, fetchImpl: overrides.fetchImpl });
+  registerTelegram(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerChannels(router, { db, config, env });
   registerPosts(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerTargets(router, { db, config, env, fetchImpl: overrides.fetchImpl });

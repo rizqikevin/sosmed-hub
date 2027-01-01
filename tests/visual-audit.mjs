@@ -530,6 +530,55 @@ async function main() {
       }
     }
 
+    // Seed sample template, short link & default first comment for visual audit
+    const chList = await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/channels');
+    const firstCh = chList.channels?.[0];
+    if (firstCh) {
+      await apiFetch(baseUrl, sessionCookie, allowedOrigin, `/api/channels/${encodeURIComponent(firstCh.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultFirstComment: 'Cek panduan lengkap & short link di /r/panduan-edutech' }),
+      });
+    }
+    await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'hook',
+        name: 'Hook 3 Detik Edutech',
+        niche: 'Edukasi Teknologi',
+        platform: 'instagram',
+        content: 'Ternyata banyak yang masih salah paham soal cara kerja sensor ini:',
+        tags: ['reels', 'edutech'],
+      }),
+    });
+    await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'cta',
+        name: 'CTA Simpan & Diskusi',
+        niche: 'Tips Praktis',
+        platform: 'all',
+        content: 'Simpan dulu biar tidak hilang, dan tulis pertanyaanmu di komentar.',
+        tags: ['save', 'cta'],
+      }),
+    });
+    await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: 'Panduan Edutech 2027',
+        slug: 'panduan-edutech',
+        niche: 'Edukasi Teknologi',
+        targetUrl: 'https://example.com/panduan',
+        utmSource: 'instagram',
+        utmMedium: 'social',
+        utmCampaign: 'edutech_2027',
+        utmContent: 'komentar_pertama',
+      }),
+    });
+
     await cdp.send('Page.reload', { ignoreCache: true });
     await sleep(800);
 
@@ -579,12 +628,32 @@ async function main() {
     await sleep(500);
     await capture('automations-desktop', '14-automations-desktop.png');
 
-    // 11. AI Assistant view (desktop)
+    // 11. Template & Link view (desktop: Templates + UTM Short Links tabs)
+    await clickNav('Template & Link');
+    await sleep(500);
+    await capture('templates-desktop', '15-templates-desktop.png');
+    await clickByText(cdp, '[role="tab"]', 'UTM & Short Link');
+    await sleep(400);
+    await capture('links-desktop', '16-links-desktop.png');
+
+    // 12. AI Assistant view (desktop)
     await clickNav('Asisten AI');
     await sleep(500);
     await capture('assistant-desktop', '13-assistant-desktop.png');
 
-    // 11. Mobile 390x844 — Calendar
+    // 13. Mobile 390x844 — Templates & Links
+    await clickNav('Template & Link');
+    await sleep(400);
+    await setViewport(390, 844, true);
+    await sleep(500);
+    await capture('templates-mobile', '17-templates-mobile.png');
+    await clickByText(cdp, '[role="tab"]', 'UTM & Short Link');
+    await sleep(400);
+    await capture('links-mobile', '18-links-mobile.png');
+    await setViewport(1440, 900, false);
+    await sleep(250);
+
+    // 14. Mobile 390x844 — Calendar
     await clickNav('Kalender');
     await sleep(400);
     await setViewport(390, 844, true);

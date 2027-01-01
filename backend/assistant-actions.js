@@ -271,7 +271,7 @@ function buildActionPreview(db, config, env, rawAction, virtualBuckets) {
             blockedReason = `Channel ${ch.name} belum aktif atau koneksi live belum siap (${resolved.reason}).`;
             break;
           }
-          const val = validateForPlatform(ch.platform, { caption, title: postTitle, firstComment, mediaCount: validMedia.length });
+          const val = validateForPlatform(ch.platform, { caption, title: postTitle, firstComment: firstComment || ch.default_first_comment || '', mediaCount: validMedia.length });
           if (val.errors.length) valErrors.push(...val.errors);
           if (mode === 'publish_now') {
             if (resolved.mode === 'live') hasLive = true;
@@ -335,13 +335,13 @@ function buildActionPreview(db, config, env, rawAction, virtualBuckets) {
       const mediaCount = mediaIds
         ? mediaIds.length
         : db.prepare('SELECT COUNT(*) AS c FROM post_media WHERE post_id = ?').get(post.id).c;
-      const targets = db.prepare('SELECT pt.*, c.platform FROM post_targets pt JOIN channels c ON c.id = pt.channel_id WHERE pt.post_id = ?').all(post.id);
+      const targets = db.prepare('SELECT pt.*, c.platform, c.default_first_comment AS channel_default_first_comment FROM post_targets pt JOIN channels c ON c.id = pt.channel_id WHERE pt.post_id = ?').all(post.id);
       const valErrors = [];
       for (const t of targets) {
         const val = validateForPlatform(t.platform, {
           caption: t.caption_override ?? nextCaption,
           title: t.title_override ?? nextTitle,
-          firstComment: t.first_comment_override ?? nextFirstComment,
+          firstComment: t.first_comment_override ?? (nextFirstComment || t.channel_default_first_comment || ''),
           mediaCount,
         });
         if (val.errors.length) valErrors.push(...val.errors);
@@ -1016,7 +1016,7 @@ async function executeSingleAction(db, config, env, fetchImpl, action) {
         const val = validateForPlatform(ch.platform, {
           caption: action.caption,
           title: action.title,
-          firstComment: action.firstComment,
+          firstComment: action.firstComment || ch.default_first_comment || '',
           mediaCount: mediaIds.length,
         });
         if (val.errors.length) throw new Error(val.errors.join(' '));

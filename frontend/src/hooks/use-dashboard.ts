@@ -12,6 +12,9 @@ import {
   loadAnalyticsData,
   loadCalendarData,
   loadMediaData,
+  loadShortLinksData,
+  loadTemplatesData,
+  markTemplateUsed,
 } from "@/lib/api"
 import type {
   Analytics,
@@ -22,6 +25,7 @@ import type {
   ChannelForm,
   ComposerAction,
   ComposerForm,
+  ContentTemplate,
   DateParts,
   ImportedBundle,
   ImportBundle,
@@ -31,6 +35,7 @@ import type {
   Post,
   QueueStatus,
   ScheduledLocal,
+  ShortLink,
   Target,
 } from "@/lib/types"
 
@@ -38,6 +43,7 @@ export type DashboardView =
   | "calendar"
   | "queue"
   | "media"
+  | "templates"
   | "accounts"
   | "analytics"
   | "importer"
@@ -78,6 +84,8 @@ export function useDashboard() {
   const [analytics, setAnalytics] = useState<Analytics | null>(null)
   const [logs, setLogs] = useState<AuditLog[]>([])
   const [media, setMedia] = useState<MediaAsset[]>([])
+  const [templates, setTemplates] = useState<ContentTemplate[]>([])
+  const [links, setLinks] = useState<ShortLink[]>([])
   const [mediaSearch, setMediaSearch] = useState("")
   const [mediaKindFilter, setMediaKindFilter] = useState<
     "all" | "image" | "video"
@@ -120,18 +128,32 @@ export function useDashboard() {
     mediaIds: [],
   })
 
+  const refreshTemplatesAndLinks = useCallback(async () => {
+    const [nextTemplates, nextLinks] = await Promise.all([
+      loadTemplatesData(),
+      loadShortLinksData(),
+    ])
+    setTemplates(nextTemplates)
+    setLinks(nextLinks)
+  }, [])
+
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const [next, nextMedia, analyticsData] = await Promise.all([
-        loadCalendarData(),
-        loadMediaData(),
-        loadAnalyticsData(),
-      ])
+      const [next, nextMedia, analyticsData, nextTemplates, nextLinks] =
+        await Promise.all([
+          loadCalendarData(),
+          loadMediaData(),
+          loadAnalyticsData(),
+          loadTemplatesData(),
+          loadShortLinksData(),
+        ])
       setData(next)
       setAnalytics(analyticsData.analytics)
       setLogs(analyticsData.logs)
       setMedia(nextMedia)
+      setTemplates(nextTemplates)
+      setLinks(nextLinks)
       setAnchor(
         (current) =>
           current ??
@@ -154,14 +176,21 @@ export function useDashboard() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([loadCalendarData(), loadMediaData(), loadAnalyticsData()])
-      .then(([next, nextMedia, analyticsData]) => {
+    Promise.all([
+      loadCalendarData(),
+      loadMediaData(),
+      loadAnalyticsData(),
+      loadTemplatesData(),
+      loadShortLinksData(),
+    ])
+      .then(([next, nextMedia, analyticsData, nextTemplates, nextLinks]) => {
         if (cancelled) return
         setAnalytics(analyticsData.analytics)
         setLogs(analyticsData.logs)
-        if (cancelled) return
         setData(next)
         setMedia(nextMedia)
+        setTemplates(nextTemplates)
+        setLinks(nextLinks)
         setAnchor(
           next.nowLocal ??
             makeDateParts(
@@ -359,6 +388,87 @@ export function useDashboard() {
     })
     setComposerError(null)
     setComposerOpen(true)
+  }
+
+  function makeFreshComposer(): ComposerForm {
+    const firstChannel =
+      activeChannels.find((channel) => channel.effectiveMode === "live") ??
+      activeChannels[0]
+    return {
+      editingPostId: null,
+      targetIds: {},
+      overrides: {},
+      title: "",
+      pillar: "Edukasi Teknologi",
+      caption: "",
+      firstComment: "",
+      aiPrompt: "",
+      aiTone: "personal",
+      scheduledLocal: defaultSchedule(data?.nowLocal),
+      channelIds: firstChannel ? [firstChannel.id] : [],
+      mediaIds: [],
+    }
+  }
+
+  function applyTemplateToComposer(template: ContentTemplate) {
+    setComposer((current) => {
+      const base = composerOpen ? current : makeFreshComposer()
+      const snippet = template.content.trim()
+      if (!snippet) return base
+      const next = { ...base }
+      if (!composerOpen && template.niche.trim()) {
+        next.pillar = template.niche.trim()
+      }
+      if (template.kind === "caption") {
+        next.caption = template.content
+      } else if (template.kind === "hook") {
+        next.caption = base.caption.trim()
+          ? `${snippet}\n\n${base.caption}`
+          : template.content
+      } else if (template.kind === "cta" || template.kind === "hashtags") {
+        next.caption = base.caption.trim()
+          ? `${base.caption.trim()}\n\n${snippet}`
+          : template.content
+      } else if (template.kind === "first_comment") {
+        next.firstComment = base.firstComment.trim()
+          ? `${base.firstComment.trim()}\n\n${snippet}`
+          : template.content
+      }
+      return next
+    })
+    if (!composerOpen) {
+      setComposerError(null)
+      setComposerOpen(true)
+    }
+    void markTemplateUsed(template.id)
+      .then(({ template: updated }) => {
+        setTemplates((current) =>
+          current.map((item) => (item.id === updated.id ? updated : item))
+        )
+      })
+      .catch(() => {
+        // Penghitung pemakaian bersifat non-blokir.
+      })
+  }
+
+  function appendLinkToComposer(
+    link: ShortLink,
+    field: "caption" | "firstComment"
+  ) {
+    setComposer((current) => {
+      const base = composerOpen ? current : makeFreshComposer()
+      const next = { ...base }
+      if (!composerOpen && link.niche.trim()) {
+        next.pillar = link.niche.trim()
+      }
+      const existing = next[field].trim()
+      next[field] = existing ? `${existing}\n${link.shortUrl}` : link.shortUrl
+      return next
+    })
+    if (!composerOpen) {
+      setComposerError(null)
+      setComposerOpen(true)
+    }
   }
 
   function updateComposer<K extends keyof ComposerForm>(
@@ -635,6 +745,7 @@ export function useDashboard() {
       envTokenKey: channel?.envTokenKey ?? "",
       accountExternalId: channel?.accountExternalId ?? "",
       webhookUrl: channel?.webhookUrl ?? "",
+      defaultFirstComment: channel?.defaultFirstComment ?? "",
       dayOfWeek: "1",
       timeHhmm: "19:00",
     })
@@ -1091,6 +1202,9 @@ export function useDashboard() {
     analytics,
     logs,
     media,
+    templates,
+    links,
+    refreshTemplatesAndLinks,
     mediaSearch,
     setMediaSearch,
     mediaKindFilter,
@@ -1143,6 +1257,8 @@ export function useDashboard() {
     goToday,
     openComposer,
     openComposerForPost,
+    applyTemplateToComposer,
+    appendLinkToComposer,
     updateComposer,
     generateComposerContent,
     rescheduleTarget,

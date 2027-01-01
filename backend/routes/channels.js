@@ -41,12 +41,13 @@ module.exports = function register(router, { db, config, env }) {
       return sendError(res, 400, 'Nama environment variable hanya boleh huruf, angka, dan underscore.');
     }
     const dailyCap = Math.max(1, Math.min(25, Number(body.dailyCap) || 3));
+    const defaultFirstComment = String(body.defaultFirstComment || '').slice(0, 2200);
     const id = makeId('ch');
     const now = nowUtcIso();
     const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM channels').get().m;
     db.prepare(`
-      INSERT INTO channels (id, platform, name, handle, brand_group, connection_mode, env_token_key, account_external_id, webhook_url, daily_cap, active, sort_order, notes, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+      INSERT INTO channels (id, platform, name, handle, brand_group, connection_mode, env_token_key, account_external_id, webhook_url, daily_cap, active, sort_order, notes, default_first_comment, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
     `).run(
       id,
       spec.id,
@@ -60,6 +61,7 @@ module.exports = function register(router, { db, config, env }) {
       dailyCap,
       Number(maxOrder) + 1,
       String(body.notes || '').slice(0, 400),
+      defaultFirstComment,
       now,
       now
     );
@@ -90,10 +92,14 @@ module.exports = function register(router, { db, config, env }) {
     }
     const name = body.name !== undefined ? String(body.name).trim() : existing.name;
     if (!name) return sendError(res, 400, 'Nama channel wajib diisi.');
+    const defaultFirstComment = body.defaultFirstComment !== undefined
+      ? String(body.defaultFirstComment || '').slice(0, 2200)
+      : (existing.default_first_comment || '');
     db.prepare(`
       UPDATE channels
       SET name = ?, handle = ?, brand_group = ?, connection_mode = ?, env_token_key = ?,
-          account_external_id = ?, webhook_url = ?, daily_cap = ?, active = ?, notes = ?, updated_at = ?
+          account_external_id = ?, webhook_url = ?, daily_cap = ?, active = ?, notes = ?,
+          default_first_comment = ?, updated_at = ?
       WHERE id = ?
     `).run(
       name.slice(0, 80),
@@ -106,6 +112,7 @@ module.exports = function register(router, { db, config, env }) {
       body.dailyCap !== undefined ? Math.max(1, Math.min(25, Number(body.dailyCap) || 3)) : existing.daily_cap,
       body.active !== undefined ? (body.active ? 1 : 0) : existing.active,
       body.notes !== undefined ? String(body.notes).slice(0, 400) : existing.notes,
+      defaultFirstComment,
       nowUtcIso(),
       chId
     );

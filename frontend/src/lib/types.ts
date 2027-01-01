@@ -36,6 +36,7 @@ export type Target = {
   captionOverride?: string | null
   titleOverride?: string | null
   firstCommentOverride?: string | null
+  channelDefaultFirstComment?: string
   lastError?: string | null
   externalPostId?: string | null
   publishMode?: string
@@ -113,6 +114,7 @@ export type ChannelForm = {
   envTokenKey: string
   accountExternalId: string
   webhookUrl: string
+  defaultFirstComment: string
   dayOfWeek: string
   timeHhmm: string
 }
@@ -297,6 +299,7 @@ export type Channel = {
   effectiveReason?: string
   webhookUrl?: string
   accountExternalId?: string
+  defaultFirstComment?: string
   dailyCap?: number
   counts?: {
     draft: number
@@ -405,4 +408,67 @@ export type AutomationSimResult = {
   matchedKeyword?: string
   rule?: AutomationRule
   log?: AutomationLog
+}
+
+export type TemplateKind =
+  | "caption"
+  | "hook"
+  | "cta"
+  | "hashtags"
+  | "first_comment"
+
+export type ContentTemplate = {
+  id: string
+  kind: TemplateKind
+  name: string
+  niche: string
+  platform: string
+  content: string
+  tags: string[]
+  usageCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type ContentTemplateForm = {
+  id: string | null
+  kind: TemplateKind
+  name: string
+  niche: string
+  platform: string
+  content: string
+  tagsText: string
+}
+
+export type ShortLink = {
+  id: string
+  slug: string
+  label: string
+  niche: string
+  targetUrl: string
+  utmSource: string
+  utmMedium: string
+  utmCampaign: string
+  utmContent: string
+  finalUrl: string
+  shortPath: string
+  shortUrl: string
+  clickCount: number
+  lastClickedAt: string | null
+  active: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type ShortLinkForm = {
+  id: string | null
+  label: string
+  slug: string
+  niche: string
+  targetUrl: string
+  utmSource: string
+  utmMedium: string
+  utmCampaign: string
+  utmContent: string
+  active: boolean
 }

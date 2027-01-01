@@ -82,7 +82,7 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       const val = validateForPlatform(ch.platform, {
         caption: captionOverride ?? globalCaption,
         title: titleOverride ?? title,
-        firstComment: fcOverride ?? firstComment,
+        firstComment: fcOverride ?? (firstComment || ch.default_first_comment || ''),
         mediaCount: mediaIds.length,
       });
       if (val.errors.length) {
@@ -230,7 +230,9 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
         if (!ch) return sendError(res, 400, `Channel tidak ditemukan: ${ti.channelId}`);
         const cap = ti.captionOverride !== undefined && ti.captionOverride !== null && ti.captionOverride !== '' ? String(ti.captionOverride) : globalCaption;
         const tit = ti.titleOverride !== undefined && ti.titleOverride !== null && ti.titleOverride !== '' ? String(ti.titleOverride) : title;
-        const fc = ti.firstCommentOverride !== undefined && ti.firstCommentOverride !== null && ti.firstCommentOverride !== '' ? String(ti.firstCommentOverride) : firstComment;
+        const fc = ti.firstCommentOverride !== undefined && ti.firstCommentOverride !== null && ti.firstCommentOverride !== ''
+          ? String(ti.firstCommentOverride)
+          : (firstComment || ch.default_first_comment || '');
         const val = validateForPlatform(ch.platform, { caption: cap, title: tit, firstComment: fc, mediaCount: effectiveMediaCount });
         if (val.errors.length) errs.push(...val.errors);
       }

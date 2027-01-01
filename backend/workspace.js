@@ -64,6 +64,7 @@ function formatChannel(db, channel, config, env = process.env) {
     active: Boolean(channel.active),
     sortOrder: channel.sort_order,
     notes: channel.notes,
+    defaultFirstComment: channel.default_first_comment || '',
     slots: slots.map((s) => ({
       id: s.id,
       dayOfWeek: s.day_of_week,
@@ -95,6 +96,7 @@ function hydratePost(db, post, tzOffsetMinutes) {
   const targets = db
     .prepare(
       `SELECT pt.*, c.platform, c.name AS channel_name, c.handle AS channel_handle,
+              c.default_first_comment AS channel_default_first_comment,
               COALESCE(pm.views, 0) AS m_views, COALESCE(pm.likes, 0) AS m_likes,
               COALESCE(pm.comments, 0) AS m_comments, COALESCE(pm.saves, 0) AS m_saves,
               COALESCE(pm.shares, 0) AS m_shares, pm.notes AS m_notes, pm.recorded_at AS m_recorded_at
@@ -112,7 +114,9 @@ function hydratePost(db, post, tzOffsetMinutes) {
       const effectiveCaption = t.caption_override !== null && t.caption_override !== undefined ? t.caption_override : post.global_caption;
       const effectiveTitle = t.title_override !== null && t.title_override !== undefined ? t.title_override : post.title;
       const effectiveFirstComment =
-        t.first_comment_override !== null && t.first_comment_override !== undefined ? t.first_comment_override : post.first_comment;
+        t.first_comment_override !== null && t.first_comment_override !== undefined
+          ? t.first_comment_override
+          : (post.first_comment || t.channel_default_first_comment || '');
       const validation = validateForPlatform(t.platform, {
         caption: effectiveCaption,
         title: effectiveTitle,
@@ -130,6 +134,7 @@ function hydratePost(db, post, tzOffsetMinutes) {
         softBg: spec?.softBg || '#eee',
         channelName: t.channel_name,
         channelHandle: t.channel_handle,
+        channelDefaultFirstComment: t.channel_default_first_comment || '',
         captionOverride: t.caption_override,
         titleOverride: t.title_override,
         firstCommentOverride: t.first_comment_override,

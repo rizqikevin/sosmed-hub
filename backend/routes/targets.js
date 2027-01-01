@@ -111,9 +111,16 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
   });
 
   router.post('/api/targets/:id/sync-metrics', async (req, res) => {
-    const out = await syncTargetMetrics(db, config, req.params.id, { env, fetchImpl });
-    if (!out.ok && out.skipped) return sendError(res, 400, out.reason);
-    return sendJson(res, out.ok ? 200 : 502, out);
+    try {
+      const out = await syncTargetMetrics(db, config, req.params.id, { env, fetchImpl });
+      if (!out.ok && out.skipped) return sendError(res, 400, out.reason);
+      return sendJson(res, out.ok ? 200 : 502, out);
+    } catch (err) {
+      const msg = String(err?.message || 'Gagal sinkronisasi metrik.')
+        .replace(/access_token=[^&\s"']+/gi, 'access_token=[redacted]')
+        .slice(0, 300);
+      return sendError(res, 502, msg);
+    }
   });
 
   router.post('/api/metrics/sync', jsonBody, async (req, res) => {

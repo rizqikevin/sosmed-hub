@@ -6,6 +6,7 @@ import {
   makeDateParts,
   shiftDate,
 } from "@/lib/date"
+import { canSyncMetaTarget } from "@/lib/metrics"
 import {
   getJson,
   loadAnalyticsData,
@@ -58,6 +59,20 @@ export function useDashboard() {
   const [channelForm, setChannelForm] = useState<ChannelForm | null>(null)
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
   const [metricsForm, setMetricsForm] = useState<MetricsForm | null>(null)
+  const [metricsSyncBusy, setMetricsSyncBusy] = useState(false)
+  const [metricsSyncNotice, setMetricsSyncNotice] = useState<string | null>(
+    null
+  )
+  const [metricsSyncError, setMetricsSyncError] = useState<string | null>(null)
+  const [metricsSyncTargetId, setMetricsSyncTargetId] = useState<string | null>(
+    null
+  )
+  const [metricsDialogNotice, setMetricsDialogNotice] = useState<string | null>(
+    null
+  )
+  const [metricsDialogError, setMetricsDialogError] = useState<string | null>(
+    null
+  )
   const [accountError, setAccountError] = useState<string | null>(null)
   const [metaAccounts, setMetaAccounts] = useState<MetaAccount[]>([])
   const [analytics, setAnalytics] = useState<Analytics | null>(null)
@@ -79,6 +94,7 @@ export function useDashboard() {
     null
   )
   const [queueError, setQueueError] = useState<string | null>(null)
+  const [queueNotice, setQueueNotice] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<DateParts | null>(null)
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerBusy, setComposerBusy] = useState(false)
@@ -745,25 +761,144 @@ export function useDashboard() {
       comments: 0,
       saves: 0,
       shares: 0,
+      notes: "",
+      recordedAt: null,
     }
+    setMetricsDialogNotice(null)
+    setMetricsDialogError(null)
     setMetricsForm({
       targetId: target.id,
       title: post.title || "Postingan",
       channelName:
         target.channelName ?? target.platformLabel ?? target.platform,
+      platform: target.platform,
+      canSyncMeta: canSyncMetaTarget(target),
       views: String(metrics.views),
       likes: String(metrics.likes),
       comments: String(metrics.comments),
       saves: String(metrics.saves),
       shares: String(metrics.shares),
+      notes: metrics.notes ?? "",
+      recordedAt: metrics.recordedAt ?? null,
     })
     setMetricsDialogOpen(true)
+  }
+
+  async function syncTargetMetrics(
+    targetId: string,
+    options?: { updateDialog?: boolean }
+  ) {
+    const inDialog = Boolean(options?.updateDialog)
+    setMetricsSyncTargetId(targetId)
+    setQueueBusyTargetId(targetId)
+    if (inDialog) {
+      setMetricsDialogNotice(null)
+      setMetricsDialogError(null)
+    } else {
+      setQueueNotice(null)
+      setQueueError(null)
+    }
+    try {
+      const response = await fetch(
+        `/api/targets/${encodeURIComponent(targetId)}/sync-metrics`,
+        { method: "POST" }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error ||
+            result.reason ||
+            `Gagal sinkronisasi metrik (${response.status})`
+        )
+      const synced = result.metrics ?? {}
+      const syncedNotes = `auto-sync meta (reach=${Number(synced.reach) || 0}, imp=${Number(synced.impressions) || 0})`
+      if (inDialog) {
+        setMetricsForm((current) =>
+          current && current.targetId === targetId
+            ? {
+                ...current,
+                views: String(Number(synced.views) || 0),
+                likes: String(Number(synced.likes) || 0),
+                comments: String(Number(synced.comments) || 0),
+                saves: String(Number(synced.saves) || 0),
+                shares: String(Number(synced.shares) || 0),
+                notes: syncedNotes,
+                recordedAt: result.recordedAt ?? new Date().toISOString(),
+              }
+            : current
+        )
+        setMetricsDialogNotice("Metrik berhasil disinkronkan dari Meta.")
+      } else {
+        setQueueNotice(
+          `Metrik disinkronkan (${Number(synced.views) || 0} tayangan, ${Number(synced.likes) || 0} likes).`
+        )
+      }
+      await refresh()
+    } catch (reason) {
+      const msg =
+        reason instanceof Error
+          ? reason.message
+          : "Gagal sinkronisasi metrik dari Meta"
+      if (inDialog) {
+        setMetricsDialogError(msg)
+      } else {
+        setQueueError(msg)
+      }
+    } finally {
+      setMetricsSyncTargetId(null)
+      setQueueBusyTargetId(null)
+    }
+  }
+
+  async function syncAllMetrics() {
+    setMetricsSyncBusy(true)
+    setMetricsSyncNotice(null)
+    setMetricsSyncError(null)
+    try {
+      const response = await fetch("/api/metrics/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: 25, cooldownMinutes: 1 }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok)
+        throw new Error(
+          result.error || `Gagal sinkronisasi metrik (${response.status})`
+        )
+      const items: Array<{ ok?: boolean; skipped?: boolean; error?: string }> =
+        Array.isArray(result.results) ? result.results : []
+      const synced = items.filter((item) => item.ok).length
+      const skipped = items.filter((item) => item.skipped).length
+      const failedItems = items.filter((item) => !item.ok && !item.skipped)
+      if (items.length === 0) {
+        setMetricsSyncNotice(
+          "Tidak ada target live Meta yang perlu disinkronkan saat ini."
+        )
+      } else {
+        setMetricsSyncNotice(
+          `Sinkronisasi selesai: ${synced} diperbarui, ${skipped} dilewati, ${failedItems.length} gagal.`
+        )
+      }
+      if (failedItems.length > 0 && failedItems[0].error) {
+        setMetricsSyncError(failedItems[0].error)
+      }
+      await refresh()
+    } catch (reason) {
+      setMetricsSyncError(
+        reason instanceof Error
+          ? reason.message
+          : "Gagal menyinkronkan semua metrik"
+      )
+    } finally {
+      setMetricsSyncBusy(false)
+    }
   }
 
   async function saveMetrics() {
     if (!metricsForm) return
     setQueueBusyTargetId(metricsForm.targetId)
     setQueueError(null)
+    setMetricsDialogError(null)
     try {
       const response = await fetch(
         `/api/targets/${encodeURIComponent(metricsForm.targetId)}/metrics`,
@@ -787,9 +922,10 @@ export function useDashboard() {
       setMetricsDialogOpen(false)
       await refresh()
     } catch (reason) {
-      setQueueError(
+      const msg =
         reason instanceof Error ? reason.message : "Gagal menyimpan metrik"
-      )
+      setMetricsDialogError(msg)
+      setQueueError(msg)
     } finally {
       setQueueBusyTargetId(null)
     }
@@ -971,6 +1107,7 @@ export function useDashboard() {
     setQueueStatusFilter,
     queueBusyTargetId,
     queueError,
+    queueNotice,
     anchor,
     calendar,
     todayKey,
@@ -991,6 +1128,12 @@ export function useDashboard() {
     setMetricsDialogOpen,
     metricsForm,
     setMetricsForm,
+    metricsSyncBusy,
+    metricsSyncNotice,
+    metricsSyncError,
+    metricsSyncTargetId,
+    metricsDialogNotice,
+    metricsDialogError,
     activeChannels,
     platformMap,
     eventsByDate,
@@ -1017,6 +1160,8 @@ export function useDashboard() {
     deleteChannelSlot,
     openMetricsEditor,
     saveMetrics,
+    syncTargetMetrics,
+    syncAllMetrics,
     updateChannel,
     connectMetaAccount,
     disconnectMetaAccount,

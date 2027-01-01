@@ -10,6 +10,7 @@ const { createAuth } = require('../lib/auth');
 const { getConfig, utcToLocalParts, nowUtcIso } = require('../lib/config');
 const { openDatabase } = require('../lib/db');
 const { runDueTick } = require('../lib/scheduler');
+const { syncDueMetrics } = require('../lib/insights');
 const { metaConnect } = require('../lib/meta-connect');
 const { handleError, sendError } = require('./http');
 const registerChannels = require('./routes/channels');
@@ -115,12 +116,19 @@ function createApp(overrides = {}) {
 
   const server = http.createServer(app);
   let timer = null;
+  let tickCount = 0;
   function startScheduler() {
     if (timer) return;
     timer = setInterval(() => {
+      tickCount += 1;
       runDueTick(db, config, { env, fetchImpl: overrides.fetchImpl }).catch((error) =>
         console.error('[Scheduler Tick Error]', error)
       );
+      if (tickCount % 6 === 1) {
+        syncDueMetrics(db, config, { env, fetchImpl: overrides.fetchImpl }).catch((error) =>
+          console.error('[Insights Sync Error]', error)
+        );
+      }
     }, config.schedulerIntervalMs);
     timer.unref?.();
   }

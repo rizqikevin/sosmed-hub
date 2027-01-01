@@ -69,9 +69,15 @@ test('Meta OAuth binds accounts to session and dispatches scheduled Page content
       200
     );
     const start = await api('/auth/meta/' + provider + '/start');
-    const state = new URL(start.headers.get('location')).searchParams.get(
-      'state'
-    );
+    const startUrl = new URL(start.headers.get('location'));
+    const scopes = (startUrl.searchParams.get('scope') || '').split(',');
+    if (provider === 'threads') {
+      assert.ok(scopes.includes('threads_manage_insights'));
+    } else {
+      assert.ok(scopes.includes('read_insights'));
+      assert.ok(scopes.includes('instagram_manage_insights'));
+    }
+    const state = startUrl.searchParams.get('state');
     const cb = '/auth/meta/' + provider + '/callback?code=test&state=' + state;
     assert.equal((await api(cb)).headers.get('location'), '/?meta=choose');
     assert.equal((await api(cb)).headers.get('location'), '/?meta=expired');

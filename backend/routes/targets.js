@@ -3,6 +3,7 @@
 const { sendJson, sendError, jsonBody } = require('../http');
 const { utcToLocalParts, parseToUtcIso, nowUtcIso } = require('../../lib/config');
 const { findNextAvailableSlot, processTarget, runDueTick } = require('../../lib/scheduler');
+const { syncTargetMetrics, syncDueMetrics, toSafeInsightsErrorMessage } = require('../../lib/insights');
 
 module.exports = function register(router, { db, config, env, fetchImpl }) {
   router.put('/api/targets/:id/reschedule', jsonBody, (req, res) => {
@@ -107,6 +108,27 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
     const left = db.prepare('SELECT COUNT(*) AS c FROM post_targets WHERE post_id = ?').get(tgt.post_id).c;
     if (left === 0) db.prepare('DELETE FROM posts WHERE id = ?').run(tgt.post_id);
     return sendJson(res, 200, { deleted: true });
+  });
+
+  router.post('/api/targets/:id/sync-metrics', async (req, res) => {
+    try {
+      const out = await syncTargetMetrics(db, config, req.params.id, { env, fetchImpl });
+      if (!out.ok && out.skipped) return sendError(res, 400, out.reason);
+      return sendJson(res, out.ok ? 200 : 502, out);
+    } catch (err) {
+      return sendError(res, 502, toSafeInsightsErrorMessage(err));
+    }
+  });
+
+  router.post('/api/metrics/sync', jsonBody, async (req, res) => {
+    const body = req.body ?? {};
+    const results = await syncDueMetrics(db, config, {
+      env,
+      fetchImpl,
+      limit: body.limit,
+      cooldownMinutes: body.cooldownMinutes,
+    });
+    return sendJson(res, 200, { processed: results.length, results });
   });
 
   // SCHEDULER TICK

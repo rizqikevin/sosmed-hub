@@ -70,6 +70,7 @@ export function App() {
     setQueueStatusFilter,
     queueBusyTargetId,
     queueError,
+    queueNotice,
     calendar,
     todayKey,
     scheduledCount,
@@ -89,6 +90,12 @@ export function App() {
     setMetricsDialogOpen,
     metricsForm,
     setMetricsForm,
+    metricsSyncBusy,
+    metricsSyncNotice,
+    metricsSyncError,
+    metricsSyncTargetId,
+    metricsDialogNotice,
+    metricsDialogError,
     activeChannels,
     platformMap,
     eventsByDate,
@@ -118,6 +125,8 @@ export function App() {
     deleteChannelSlot,
     openMetricsEditor,
     saveMetrics,
+    syncTargetMetrics,
+    syncAllMetrics,
     updateChannel,
     connectMetaAccount,
     disconnectMetaAccount,
@@ -421,6 +430,13 @@ export function App() {
               </CardContent>
             </Card>
           )}
+          {queueNotice && view === "queue" && (
+            <Card className="border-border bg-muted/40">
+              <CardContent className="pt-6 text-sm text-foreground" role="status">
+                {queueNotice}
+              </CardContent>
+            </Card>
+          )}
           {mediaError && view === "media" && (
             <Card className="border-destructive">
               <CardContent className="pt-6 text-destructive">
@@ -466,6 +482,10 @@ export function App() {
               analytics={analytics}
               logs={logs}
               tzLabel={data?.tzLabel ?? "WIB"}
+              syncBusy={metricsSyncBusy}
+              syncNotice={metricsSyncNotice}
+              syncError={metricsSyncError}
+              onSyncAll={syncAllMetrics}
               onRefresh={refresh}
             />
           ) : view === "accounts" ? (
@@ -514,10 +534,13 @@ export function App() {
             <QueueBoard
               entries={queueEntries}
               channels={activeChannels}
+              tzOffsetMinutes={data?.tzOffsetMinutes ?? 420}
+              tzLabel={data?.tzLabel ?? "WIB"}
               search={queueSearch}
               channelFilter={queueChannelFilter}
               statusFilter={queueStatusFilter}
               busyTargetId={queueBusyTargetId}
+              syncTargetId={metricsSyncTargetId}
               onSearch={setQueueSearch}
               onChannelFilter={setQueueChannelFilter}
               onStatusFilter={setQueueStatusFilter}
@@ -530,6 +553,7 @@ export function App() {
               onPublish={publishQueueTarget}
               onDelete={deleteQueueTarget}
               onMetrics={openMetricsEditor}
+              onSyncTarget={(targetId) => syncTargetMetrics(targetId)}
             />
           ) : (
             <Card>
@@ -681,7 +705,11 @@ export function App() {
         metricsForm={metricsForm}
         setMetricsForm={setMetricsForm}
         queueBusyTargetId={queueBusyTargetId}
+        metricsSyncTargetId={metricsSyncTargetId}
+        metricsDialogNotice={metricsDialogNotice}
+        metricsDialogError={metricsDialogError}
         saveMetrics={saveMetrics}
+        syncTargetMetrics={syncTargetMetrics}
       />
     </div>
   )

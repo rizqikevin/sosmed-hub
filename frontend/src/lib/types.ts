@@ -38,6 +38,7 @@ export type Target = {
   firstCommentOverride?: string | null
   channelDefaultFirstComment?: string
   lastError?: string | null
+  externalPostId?: string | null
   publishMode?: string
   metrics?: {
     views: number
@@ -46,6 +47,7 @@ export type Target = {
     saves: number
     shares: number
     notes?: string
+    recordedAt?: string | null
   }
 }
 
@@ -120,11 +122,15 @@ export type MetricsForm = {
   targetId: string
   title: string
   channelName: string
+  platform: string
+  canSyncMeta: boolean
   views: string
   likes: string
   comments: string
   saves: string
   shares: string
+  notes: string
+  recordedAt: string | null
 }
 export type Bootstrap = {
   tzLabel: string

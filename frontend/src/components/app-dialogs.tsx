@@ -1,5 +1,7 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
+import { RefreshCw } from "lucide-react"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -16,6 +18,8 @@ import {
   TEMPLATE_KIND_LABELS,
 } from "@/components/templates-board"
 import { Textarea } from "@/components/ui/textarea"
+import { formatIsoLocal } from "@/lib/date"
+import { isAutoSyncedNote } from "@/lib/metrics"
 import type {
   Bootstrap,
   Channel,
@@ -63,7 +67,14 @@ type AppDialogsProps = {
   metricsForm: MetricsForm | null
   setMetricsForm: Dispatch<SetStateAction<MetricsForm | null>>
   queueBusyTargetId: string | null
+  metricsSyncTargetId: string | null
+  metricsDialogNotice: string | null
+  metricsDialogError: string | null
   saveMetrics: () => void
+  syncTargetMetrics: (
+    targetId: string,
+    options?: { updateDialog?: boolean }
+  ) => void
 }
 
 const weekDays = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
@@ -98,7 +109,11 @@ export function AppDialogs({
   metricsForm,
   setMetricsForm,
   queueBusyTargetId,
+  metricsSyncTargetId,
+  metricsDialogNotice,
+  metricsDialogError,
   saveMetrics,
+  syncTargetMetrics,
 }: AppDialogsProps) {
   return (
     <>
@@ -136,6 +151,14 @@ export function AppDialogs({
         form={metricsForm}
         setForm={setMetricsForm}
         busy={queueBusyTargetId === metricsForm?.targetId}
+        syncBusy={metricsSyncTargetId === metricsForm?.targetId}
+        syncNotice={metricsDialogNotice}
+        syncError={metricsDialogError}
+        tzOffsetMinutes={data?.tzOffsetMinutes ?? 420}
+        tzLabel={data?.tzLabel ?? "WIB"}
+        onSync={(targetId) =>
+          syncTargetMetrics(targetId, { updateDialog: true })
+        }
         onSave={saveMetrics}
       />
     </>
@@ -759,6 +782,12 @@ function MetricsDialog({
   form,
   setForm,
   busy,
+  syncBusy,
+  syncNotice,
+  syncError,
+  tzOffsetMinutes,
+  tzLabel,
+  onSync,
   onSave,
 }: {
   open: boolean
@@ -766,8 +795,16 @@ function MetricsDialog({
   form: MetricsForm | null
   setForm: Dispatch<SetStateAction<MetricsForm | null>>
   busy: boolean
+  syncBusy: boolean
+  syncNotice: string | null
+  syncError: string | null
+  tzOffsetMinutes: number
+  tzLabel: string
+  onSync: (targetId: string) => void
   onSave: () => void
 }) {
+  const autoSynced = isAutoSyncedNote(form?.notes)
+  const syncedAt = formatIsoLocal(form?.recordedAt, tzOffsetMinutes, tzLabel)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -778,31 +815,79 @@ function MetricsDialog({
           </DialogDescription>
         </DialogHeader>
         {form && (
-          <div className="grid grid-cols-2 gap-3">
-            {metricFields.map((field) => (
-              <div key={field} className="grid gap-2">
-                <Label>
-                  {field === "comments"
-                    ? "Komentar"
-                    : field[0].toUpperCase() + field.slice(1)}
-                </Label>
-                <Input
-                  type="number"
-                  min="0"
-                  value={form[field]}
-                  onChange={(event) =>
-                    setForm({ ...form, [field]: event.target.value })
-                  }
-                />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant={autoSynced ? "secondary" : "outline"}>
+                  {autoSynced
+                    ? "Auto-sync Meta"
+                    : syncedAt
+                      ? "Input manual"
+                      : "Belum ada catatan"}
+                </Badge>
+                {syncedAt && <span>Diperbarui {syncedAt}</span>}
               </div>
-            ))}
+              {form.canSyncMeta ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onSync(form.targetId)}
+                  disabled={busy || syncBusy}
+                >
+                  <RefreshCw
+                    className={`size-3.5 ${syncBusy ? "animate-spin" : ""}`}
+                  />
+                  {syncBusy ? "Menyinkronkan…" : "Sync dari Meta"}
+                </Button>
+              ) : (
+                <span className="text-[11px] text-muted-foreground">
+                  Sync otomatis hanya untuk post live Facebook/IG/Threads
+                </span>
+              )}
+            </div>
+            {syncNotice && (
+              <p
+                className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-foreground"
+                role="status"
+              >
+                {syncNotice}
+              </p>
+            )}
+            {syncError && (
+              <p
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                role="alert"
+              >
+                {syncError}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              {metricFields.map((field) => (
+                <div key={field} className="grid gap-2">
+                  <Label>
+                    {field === "comments"
+                      ? "Komentar"
+                      : field[0].toUpperCase() + field.slice(1)}
+                  </Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={form[field]}
+                    onChange={(event) =>
+                      setForm({ ...form, [field]: event.target.value })
+                    }
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Batal
           </Button>
-          <Button onClick={onSave} disabled={busy}>
+          <Button onClick={onSave} disabled={busy || syncBusy}>
             Simpan Metrik
           </Button>
         </DialogFooter>

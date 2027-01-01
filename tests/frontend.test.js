@@ -18,6 +18,7 @@ test('React build menjadi UI utama di / dan asetnya dapat diakses', async (t) =>
     dataDir: tmpData,
     port: 0,
     livePublishEnabled: false,
+    env: { GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test" },
     googleFetch: fakeGoogle(),
   });
   await new Promise((resolve) => app.server.listen(0, 'localhost', resolve));

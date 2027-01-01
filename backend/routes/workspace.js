@@ -99,22 +99,20 @@ module.exports = function registerWorkspace(router, { db, config, env, meta }) {
     const format = (res.locals.url.searchParams.get('format') || 'json').toLowerCase();
     if (format === 'csv') {
       const csv = exportTargetsCsv(db, config.tzOffsetMinutes);
-      res.writeHead(200, {
+      res.set({
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': 'attachment; filename="sosmed-hub-kalender.csv"',
         'X-Content-Type-Options': 'nosniff',
       });
-      res.end(csv);
-      return;
+      return res.status(200).send(csv);
     }
     const backup = exportWorkspaceJson(db);
-    res.writeHead(200, {
+    res.set({
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Disposition': 'attachment; filename="sosmed-hub-backup.json"',
       'X-Content-Type-Options': 'nosniff',
     });
-    res.end(JSON.stringify(backup, null, 2));
-    return;
+    return res.status(200).send(JSON.stringify(backup, null, 2));
   });
 
   router.post('/api/import', jsonParser(10 * 1024 * 1024), (req, res) => {

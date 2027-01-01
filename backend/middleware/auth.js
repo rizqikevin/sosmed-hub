@@ -11,19 +11,23 @@ const signedMedia = /^\/api\/public\/media\/([a-zA-Z0-9_-]+)\/(\d+)\/([a-fA-F0-9
 const shortRedirect = /^\/r\/[a-z0-9][a-z0-9_-]{0,63}$/;
 const random = () => randomBytes(32).toString('base64url');
 const digest = text => createHash('sha256').update(text).digest('base64url');
-const cookie = (key, value, seconds) =>
-  key+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds;
+const cookieOptions = (seconds) => ({
+  path: '/',
+  httpOnly: true,
+  secure: true,
+  sameSite: 'lax',
+  maxAge: seconds * 1000,
+});
 function readCookie(req, key) {
-  const pair = (req.headers.cookie || '').split(/;\s*/).find(v => v.startsWith(key+'='));
-  return pair?.slice(key.length+1) || '';
-}
-function reply(res, code, body, headers = {}) {
-  res.writeHead(code, headers);
-  res.end(body);
-  return false;
+  const pair = (req.headers.cookie || '').split(/;\s*/).find((v) => v.startsWith(key + '='));
+  return pair?.slice(key.length + 1) || '';
 }
 function page(res, status, message) {
-  return reply(res, status, '<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Masuk · SosmedHub</title><style>body{margin:0;background:#f3f5fc;color:#17243a;display:grid;place-items:center;min-height:100svh;font:16px system-ui}main{width:min(340px,75vw);padding:36px;border-radius:24px;background:white;box-shadow:0 15px 55px #263a6b12}h1{margin:0;letter-spacing:-1px}span{color:#5344cd}p{line-height:1.6;color:#56627a;margin:15px 0 24px}a{display:block;background:#493bc4;color:white;text-align:center;padding:14px;border-radius:12px;text-decoration:none;font-weight:600}</style><main><h1>Sosmed<span>Hub</span></h1><p>'+message+'</p><a href="'+ORIGIN+'/auth/google">Masuk dengan Google</a></main></html>', {'Content-Type':'text/html; charset=utf-8'});
+  res
+    .status(status)
+    .set('Content-Type', 'text/html; charset=utf-8')
+    .send('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Masuk · SosmedHub</title><style>body{margin:0;background:#f3f5fc;color:#17243a;display:grid;place-items:center;min-height:100svh;font:16px system-ui}main{width:min(340px,75vw);padding:36px;border-radius:24px;background:white;box-shadow:0 15px 55px #263a6b12}h1{margin:0;letter-spacing:-1px}span{color:#5344cd}p{line-height:1.6;color:#56627a;margin:15px 0 24px}a{display:block;background:#493bc4;color:white;text-align:center;padding:14px;border-radius:12px;text-decoration:none;font-weight:600}</style><main><h1>Sosmed<span>Hub</span></h1><p>' + message + '</p><a href="' + ORIGIN + '/auth/google">Masuk dengan Google</a></main></html>');
+  return false;
 }
 
 function createAuth(env, request = fetch) {
@@ -40,12 +44,15 @@ function createAuth(env, request = fetch) {
     const now = Date.now();
     for (const [id, expiry] of sessions) if (expiry <= now) sessions.delete(id);
     const sid = digest(readCookie(req,SESSION));
-    const redirect = location => reply(res,303,'',{Location:location});
+    const redirect = (location) => {
+      res.redirect(303, location);
+      return false;
+    };
     if (req.method === 'GET' && path === '/auth/google') {
       if (!client || !secret) return page(res,503,'Login belum dikonfigurasi.');
       const verifier = random();
       const state = random();
-      res.setHeader('Set-Cookie',cookie(FLOW,state+'.'+verifier,600));
+      res.cookie(FLOW, state + '.' + verifier, cookieOptions(600));
       return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({
         client_id:client,redirect_uri:CALLBACK,response_type:'code',scope:'openid email',
         state,code_challenge:digest(verifier),code_challenge_method:'S256',prompt:'select_account'
@@ -53,8 +60,7 @@ function createAuth(env, request = fetch) {
     }
     if (req.method === 'GET' && path === '/auth/google/callback') {
       const [state,verifier] = readCookie(req,FLOW).split('.');
-      const clear = cookie(FLOW,'',0);
-      res.setHeader('Set-Cookie',clear);
+      res.cookie(FLOW, '', cookieOptions(0));
       const code = url.searchParams.get('code');
       if (!client || !secret || !state || !verifier || !code || state !== url.searchParams.get('state'))
         return page(res,400,'Permintaan masuk tidak valid atau sudah kedaluwarsa.');
@@ -78,14 +84,17 @@ function createAuth(env, request = fetch) {
         sessions.delete(sid);
         const key = random();
         sessions.set(digest(key),Date.now()+TTL*1000);
-        res.setHeader('Set-Cookie',[clear,cookie(SESSION,key,TTL)]);
+        res.cookie(SESSION, key, cookieOptions(TTL));
         return redirect('/');
       } catch {
         return page(res,502,'Google belum dapat memverifikasi akun. Silakan coba lagi.');
       }
     }
     const api = path === '/api' || path.startsWith('/api/');
-    const deny = (status,error) => reply(res,status,JSON.stringify({error}),{'Content-Type':'application/json'});
+    const deny = (status, error) => {
+      res.status(status).json({ error });
+      return false;
+    };
     if (!sessions.has(sid)) {
       if (api) return deny(401,'Silakan login.');
       if (path === '/' || path === '/login') return page(res,200,'Masuk dengan akun pemilik untuk mengelola konten dan jadwal publikasi.');
@@ -94,7 +103,7 @@ function createAuth(env, request = fetch) {
     if (!read && req.headers.origin !== ORIGIN) return deny(403,'Asal permintaan ditolak.');
     if (req.method === 'POST' && path === '/auth/logout') {
       sessions.delete(sid);
-      res.setHeader('Set-Cookie',cookie(SESSION,'',0));
+      res.cookie(SESSION, '', cookieOptions(0));
       return redirect('/login');
     }
     if (path === '/login') return redirect('/');

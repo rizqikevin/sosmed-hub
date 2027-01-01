@@ -132,7 +132,7 @@ test('syncTargetMetrics skips dry_run targets and upserts live Meta metrics', as
             data: [
               { name: 'post_impressions', values: [{ value: 500 }] },
               { name: 'post_impressions_unique', values: [{ value: 380 }] },
-              { name: 'post_video_views', values: [{ value: 120 }] },
+              { name: 'post_media_view', values: [{ value: 120 }] },
             ],
           }),
         };
@@ -149,7 +149,8 @@ test('syncTargetMetrics skips dry_run targets and upserts live Meta metrics', as
     };
 
     const single = await syncTargetMetrics(app.db, app.config, 'tgt_fb_live', {
-      env: { FB_TOKEN: 'fb_secret_tok' },
+      meta: { token: channel => channel.id === ch.id ? "vault_token" : null },
+      env: {},
       fetchImpl: mockFetch,
       nowIso: '2027-01-01T00:00:00.000Z',
     });
@@ -162,6 +163,22 @@ test('syncTargetMetrics skips dry_run targets and upserts live Meta metrics', as
     assert.equal(saved.likes, 64);
     assert.equal(saved.comments, 11);
     assert.equal(saved.shares, 9);
+
+    assert.equal(saved.views, 120);
+    for (const failure of [
+      () => new Response('fb_secret_tok', { status: 403 }),
+      () => Response.json({ data: [] }),
+      () => { throw new Error('Bearer fb_secret_tok'); },
+    ]) {
+      const results = await syncDueMetrics(app.db, app.config, {
+        env: { FB_TOKEN: 'fb_secret_tok' },
+        fetchImpl: url => url.includes('/insights') ? failure() : mockFetch(url),
+        nowIso: '2027-01-01T02:00:00.000Z',
+      });
+      assert.equal(results[0].ok, false);
+      assert.doesNotMatch(JSON.stringify(results), /fb_secret_tok/);
+      assert.deepEqual(app.db.prepare('SELECT * FROM post_metrics WHERE target_id = ?').get('tgt_fb_live'), saved);
+    }
 
     const skippedCooldown = await syncDueMetrics(app.db, app.config, {
       env: { FB_TOKEN: 'fb_secret_tok' },

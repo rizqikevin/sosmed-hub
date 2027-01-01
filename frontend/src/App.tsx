@@ -52,6 +52,7 @@ export function App() {
     metaAccounts,
     analytics,
     logs,
+    media,
     templates,
     links,
     mediaSearch,
@@ -114,6 +115,8 @@ export function App() {
     saveComposer,
     uploadMediaFiles,
     deleteMedia,
+    toggleComposerMedia,
+    moveComposerMedia,
     useMediaInComposer,
     scanImporter,
     loadImporterBundle,
@@ -679,10 +682,13 @@ export function App() {
       <AppDialogs
         data={data}
         activeChannels={activeChannels}
+        media={media}
         templates={templates}
         links={links}
         onApplyTemplate={applyTemplateToComposer}
         onAppendLink={appendLinkToComposer}
+        onToggleMedia={toggleComposerMedia}
+        onMoveMedia={moveComposerMedia}
         composerOpen={composerOpen}
         setComposerOpen={setComposerOpen}
         composer={composer}

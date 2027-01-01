@@ -3,7 +3,7 @@
 const { sendJson, sendError, jsonBody } = require('../http');
 const { makeId } = require('../../lib/db');
 const { hydratePost } = require('../workspace');
-const { validateForPlatform } = require('../../lib/platforms');
+const { validateForPlatform, normalizePostFormat, isValidPostFormat } = require('../../lib/platforms');
 const { nowUtcIso, parseToUtcIso } = require('../../lib/config');
 const { findNextAvailableSlot, processTarget } = require('../../lib/scheduler');
 const { resolveEffectiveMode } = require('../../lib/publishers');
@@ -58,6 +58,10 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const mediaIds = Array.isArray(body.mediaIds) ? [...new Set(body.mediaIds.map(String))] : [];
     const action = ['draft', 'schedule', 'next_slot', 'publish_now'].includes(body.action) ? body.action : 'draft';
+    if (!isValidPostFormat(body.postFormat)) {
+      return sendError(res, 400, 'Format postingan tidak valid. Gunakan: auto, feed, carousel, atau stories.');
+    }
+    const defaultPostFormat = normalizePostFormat(body.postFormat);
 
     // Verify all media exist
     for (const mid of mediaIds) {
@@ -75,6 +79,12 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       if (action !== 'draft' && (!ch.active || (ch.connection_mode === 'live' && resolveEffectiveMode(ch,config,env).mode !== 'live'))) {
         return sendError(res,400,'Hubungkan akun aktif terlebih dahulu: '+ch.name);
       }
+      if (!isValidPostFormat(ti.postFormat)) {
+        return sendError(res, 400, `Format postingan tidak valid untuk ${ch.name}. Gunakan: auto, feed, carousel, atau stories.`);
+      }
+      const postFormat = ti.postFormat !== undefined && ti.postFormat !== null && ti.postFormat !== ''
+        ? normalizePostFormat(ti.postFormat)
+        : defaultPostFormat;
       const captionOverride = ti.captionOverride !== undefined && ti.captionOverride !== null && ti.captionOverride !== '' ? String(ti.captionOverride) : null;
       const titleOverride = ti.titleOverride !== undefined && ti.titleOverride !== null && ti.titleOverride !== '' ? String(ti.titleOverride) : null;
       const fcOverride = ti.firstCommentOverride !== undefined && ti.firstCommentOverride !== null && ti.firstCommentOverride !== '' ? String(ti.firstCommentOverride) : null;
@@ -84,6 +94,7 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
         title: titleOverride ?? title,
         firstComment: fcOverride ?? (firstComment || ch.default_first_comment || ''),
         mediaCount: mediaIds.length,
+        postFormat,
       });
       if (val.errors.length) {
         validationErrors.push(...val.errors);
@@ -116,6 +127,7 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
         captionOverride,
         titleOverride,
         fcOverride,
+        postFormat,
         status,
         scheduledAt,
       });
@@ -139,11 +151,11 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       });
 
       const insT = db.prepare(`
-        INSERT INTO post_targets (id, post_id, channel_id, caption_override, title_override, first_comment_override, status, scheduled_at, idempotency_key, publish_mode, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'dry_run', ?, ?)
+        INSERT INTO post_targets (id, post_id, channel_id, caption_override, title_override, first_comment_override, status, scheduled_at, idempotency_key, publish_mode, post_format, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'dry_run', ?, ?, ?)
       `);
       for (const pt of preparedTargets) {
-        insT.run(pt.id, postId, pt.channelId, pt.captionOverride, pt.titleOverride, pt.fcOverride, pt.status, pt.scheduledAt, makeId('idem'), now, now);
+        insT.run(pt.id, postId, pt.channelId, pt.captionOverride, pt.titleOverride, pt.fcOverride, pt.status, pt.scheduledAt, makeId('idem'), pt.postFormat, now, now);
       }
       db.exec('COMMIT');
     } catch (err) {
@@ -181,9 +193,9 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       }
       for (const t of srcTargets) {
         db.prepare(`
-          INSERT INTO post_targets (id, post_id, channel_id, caption_override, title_override, first_comment_override, status, scheduled_at, idempotency_key, publish_mode, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'draft', NULL, ?, 'dry_run', ?, ?)
-        `).run(makeId('tgt'), newPostId, t.channel_id, t.caption_override, t.title_override, t.first_comment_override, makeId('idem'), now, now);
+          INSERT INTO post_targets (id, post_id, channel_id, caption_override, title_override, first_comment_override, status, scheduled_at, idempotency_key, publish_mode, post_format, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'draft', NULL, ?, 'dry_run', ?, ?, ?)
+        `).run(makeId('tgt'), newPostId, t.channel_id, t.caption_override, t.title_override, t.first_comment_override, makeId('idem'), normalizePostFormat(t.post_format), now, now);
       }
       db.exec('COMMIT');
     } catch (err) {
@@ -210,6 +222,11 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
     const mediaIds = Array.isArray(body.mediaIds) ? [...new Set(body.mediaIds.map(String))] : null;
     const targetsInput = Array.isArray(body.targets) ? body.targets : null;
     const now = nowUtcIso();
+    if (!isValidPostFormat(body.postFormat)) {
+      return sendError(res, 400, 'Format postingan tidak valid. Gunakan: auto, feed, carousel, atau stories.');
+    }
+    const hasDefaultPostFormat = body.postFormat !== undefined && body.postFormat !== null && body.postFormat !== '';
+    const defaultPostFormat = hasDefaultPostFormat ? normalizePostFormat(body.postFormat) : null;
 
     if (mediaIds) {
       for (const mid of mediaIds) {
@@ -228,12 +245,21 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       for (const ti of targetsInput) {
         const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(String(ti.channelId || ''));
         if (!ch) return sendError(res, 400, `Channel tidak ditemukan: ${ti.channelId}`);
+        if (!isValidPostFormat(ti.postFormat)) {
+          return sendError(res, 400, `Format postingan tidak valid untuk ${ch.name}. Gunakan: auto, feed, carousel, atau stories.`);
+        }
+        const curTarget = ti.id
+          ? db.prepare('SELECT * FROM post_targets WHERE id = ? AND post_id = ?').get(String(ti.id), postId)
+          : null;
+        const postFormat = ti.postFormat !== undefined && ti.postFormat !== null && ti.postFormat !== ''
+          ? normalizePostFormat(ti.postFormat)
+          : (defaultPostFormat ?? normalizePostFormat(curTarget?.post_format));
         const cap = ti.captionOverride !== undefined && ti.captionOverride !== null && ti.captionOverride !== '' ? String(ti.captionOverride) : globalCaption;
         const tit = ti.titleOverride !== undefined && ti.titleOverride !== null && ti.titleOverride !== '' ? String(ti.titleOverride) : title;
         const fc = ti.firstCommentOverride !== undefined && ti.firstCommentOverride !== null && ti.firstCommentOverride !== ''
           ? String(ti.firstCommentOverride)
           : (firstComment || ch.default_first_comment || '');
-        const val = validateForPlatform(ch.platform, { caption: cap, title: tit, firstComment: fc, mediaCount: effectiveMediaCount });
+        const val = validateForPlatform(ch.platform, { caption: cap, title: tit, firstComment: fc, mediaCount: effectiveMediaCount, postFormat });
         if (val.errors.length) errs.push(...val.errors);
       }
       if (errs.length) return sendError(res, 400, 'Validasi konten gagal.', errs);
@@ -275,10 +301,13 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
                 nextStatus = ti.status;
                 if (nextStatus === 'draft' && ti.clearSchedule) nextSched = null;
               }
+              const nextFormat = ti.postFormat !== undefined && ti.postFormat !== null && ti.postFormat !== ''
+                ? normalizePostFormat(ti.postFormat)
+                : (defaultPostFormat ?? normalizePostFormat(cur.post_format));
               db.prepare(`
                 UPDATE post_targets
                 SET caption_override = ?, title_override = ?, first_comment_override = ?,
-                    status = ?, scheduled_at = ?, updated_at = ?
+                    status = ?, scheduled_at = ?, post_format = ?, updated_at = ?
                 WHERE id = ?
               `).run(
                 ti.captionOverride === '' ? null : ti.captionOverride ?? cur.caption_override,
@@ -286,6 +315,7 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
                 ti.firstCommentOverride === '' ? null : ti.firstCommentOverride ?? cur.first_comment_override,
                 nextStatus,
                 nextSched,
+                nextFormat,
                 now,
                 cur.id
               );
@@ -297,9 +327,12 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
               sched = parseToUtcIso(ti.scheduledLocal || ti.scheduledAt, config.tzOffsetMinutes);
               if (sched) st = 'scheduled';
             }
+            const nextFormat = ti.postFormat !== undefined && ti.postFormat !== null && ti.postFormat !== ''
+              ? normalizePostFormat(ti.postFormat)
+              : (defaultPostFormat ?? 'auto');
             db.prepare(`
-              INSERT INTO post_targets (id, post_id, channel_id, caption_override, title_override, first_comment_override, status, scheduled_at, idempotency_key, publish_mode, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'dry_run', ?, ?)
+              INSERT INTO post_targets (id, post_id, channel_id, caption_override, title_override, first_comment_override, status, scheduled_at, idempotency_key, publish_mode, post_format, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'dry_run', ?, ?, ?)
             `).run(
               makeId('tgt'),
               postId,
@@ -310,6 +343,7 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
               st,
               sched,
               makeId('idem'),
+              nextFormat,
               now,
               now
             );

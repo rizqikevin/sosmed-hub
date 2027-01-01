@@ -18,7 +18,10 @@ export type MediaAsset = {
   altText?: string
   usageCount: number
   url: string
+  thumbnailUrl?: string | null
 }
+
+export type PostFormat = "auto" | "feed" | "carousel" | "stories"
 
 export type Target = {
   id: string
@@ -40,6 +43,7 @@ export type Target = {
   lastError?: string | null
   externalPostId?: string | null
   publishMode?: string
+  postFormat?: PostFormat
   metrics?: {
     views: number
     likes: number
@@ -262,6 +266,7 @@ export type ComposerForm = {
   firstComment: string
   aiPrompt: string
   aiTone: "personal" | "company"
+  postFormat: PostFormat
   scheduledLocal: string
   channelIds: string[]
   mediaIds: string[]
@@ -281,6 +286,8 @@ export type Platform = {
   requiresMedia: boolean
   hashtagLimit: number
   supportsFirstComment: boolean
+  supportedFormats?: PostFormat[]
+  maxCarouselItems?: number
 }
 
 export type Channel = {

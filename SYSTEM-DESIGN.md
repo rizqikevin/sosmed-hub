@@ -27,10 +27,39 @@ sosmed-hub/
 │   ├── ai.js                 # Utilitas integrasi AI untuk composer
 │   ├── assistant-actions.js  # Handler aksi & shortcut Asisten AI
 │   ├── assistant-news.js     # Sumber berita/konteks untuk Asisten AI
-│   ├── http.js               # Helper HTTP/response
+│   ├── http.js               # Helper HTTP/response Express
 │   ├── workspace.js          # Logika workspace, jadwal, antrean, media
+│   ├── middleware/
+│   │   └── auth.js           # Middleware autentikasi sesi Google & proteksi API
 │   └── routes/
-│       └── assistant.js      # Endpoint REST Asisten AI
+│       ├── ai.js             # Endpoint generasi AI composer
+│       ├── assistant.js      # Endpoint REST Asisten AI
+│       ├── automations.js    # Webhook Meta & CRUD aturan auto-reply/DM
+│       ├── channels.js       # Endpoint CRUD channel & slot jadwal
+│       ├── media.js          # Upload, streaming, & signed URL media
+│       ├── meta.js           # Route OAuth & pengelolaan akun Meta
+│       ├── posts.js          # Endpoint CRUD postingan & antrean
+│       ├── targets.js        # Endpoint eksekusi target & metrik
+│       ├── telegram.js       # Webhook & pengaturan bot Telegram
+│       ├── templates.js      # Template konten, niche, & short link /r/:slug
+│       └── workspace.js      # Health, bootstrap, importer, export/import, demo
+├── lib/                      # Modul domain Node.js murni (tanpa dependensi Express/HTTP server)
+│   ├── automations.js        # Logika rule matching, webhook parser, & dispatch reply/DM
+│   ├── config.js             # Konfigurasi runtime & konversi zona waktu (WIB/UTC)
+│   ├── db.js                 # Skema SQLite bawaan Node (`node:sqlite`) & helper ID
+│   ├── export.js             # Ekspor/impor CSV & backup JSON workspace
+│   ├── importer.js           # Pemindai & pembaca aman bundle `import/`
+│   ├── insights.js           # Normalisasi & auto-sync metrik Meta Graph API
+│   ├── media.js              # Validasi magic-bytes, penyimpanan, & HMAC signed URL
+│   ├── meta-connect.js       # Vault AES-256-GCM & client OAuth Meta (tanpa route Express)
+│   ├── platforms.js          # Spesifikasi & validasi batas per platform
+│   ├── scheduler.js          # Alokasi slot & klaim atomik penjadwalan
+│   ├── telegram.js           # Client & formatter Telegram Bot API
+│   ├── templates.js          # Validasi template, slug pendek, & builder UTM
+│   └── publishers/
+│       ├── index.js          # Resolver mode publikasi (dry-run/live/webhook) & dispatcher
+│       ├── meta.js           # Adapter publikasi Meta Graph API (IG/FB/Threads)
+│       └── webhook.js        # Adapter publikasi webhook HTTPS bertanda tangan HMAC
 ├── frontend/
 │   ├── index.html
 │   └── src/
@@ -40,8 +69,6 @@ sosmed-hub/
 │       ├── components/       # dashboard-boards, app-dialogs, composer-dialog, assistant-board, ui/*
 │       ├── hooks/            # use-dashboard.ts, use-assistant.ts
 │       └── lib/              # api.ts, assistant.ts, types.ts
-├── lib/
-│   └── auth.js               # Autentikasi sesi & proteksi akses API
 ├── public/
 │   └── react/                # Hasil build produksi frontend (vite build)
 ├── tests/

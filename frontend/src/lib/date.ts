@@ -90,3 +90,15 @@ export function getCalendarCells(
   })
   return { label: `${MONTHS[anchor.month - 1]} ${anchor.year}`, cells }
 }
+
+export function formatIsoLocal(
+  iso: string | null | undefined,
+  tzOffsetMinutes = 420,
+  tzLabel = "WIB"
+): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const local = new Date(ms + tzOffsetMinutes * 60_000)
+  return `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())} ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())} ${tzLabel}`
+}

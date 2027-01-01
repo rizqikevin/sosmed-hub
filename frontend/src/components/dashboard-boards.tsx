@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { DAYS } from "@/lib/date"
+import { DAYS, formatIsoLocal } from "@/lib/date"
+import { canSyncMetaTarget, isAutoSyncedNote } from "@/lib/metrics"
 import type {
   Analytics,
   AuditLog,
@@ -125,11 +126,19 @@ export function AnalyticsBoard({
   analytics,
   logs,
   tzLabel,
+  syncBusy,
+  syncNotice,
+  syncError,
+  onSyncAll,
   onRefresh,
 }: {
   analytics: Analytics | null
   logs: AuditLog[]
   tzLabel: string
+  syncBusy: boolean
+  syncNotice: string | null
+  syncError: string | null
+  onSyncAll: () => void
   onRefresh: () => void
 }) {
   const summary = analytics ?? {
@@ -143,12 +152,34 @@ export function AnalyticsBoard({
   const number = (value: number) => value.toLocaleString("id-ID")
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={onSyncAll} disabled={syncBusy}>
+          <RefreshCw
+            className={`size-4 ${syncBusy ? "animate-spin" : ""}`}
+          />
+          {syncBusy ? "Menyinkronkan…" : "Sync Semua Metrik"}
+        </Button>
         <Button variant="outline" onClick={onRefresh}>
           <RefreshCw className="size-4" />
           Refresh Analytics
         </Button>
       </div>
+      {syncNotice && (
+        <p
+          className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground"
+          role="status"
+        >
+          {syncNotice}
+        </p>
+      )}
+      {syncError && (
+        <p
+          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          role="alert"
+        >
+          {syncError}
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Terjadwal"
@@ -163,7 +194,7 @@ export function AnalyticsBoard({
         <MetricCard
           label="Total Tayangan"
           value={number(summary.totalViews)}
-          note="Input manual dari database lokal"
+          note="Auto-sync Meta & input manual"
         />
         <MetricCard
           label="Engagement Rate"
@@ -751,10 +782,13 @@ export function MediaBoard({
 export function QueueBoard({
   entries,
   channels,
+  tzOffsetMinutes,
+  tzLabel,
   search,
   channelFilter,
   statusFilter,
   busyTargetId,
+  syncTargetId,
   onSearch,
   onChannelFilter,
   onStatusFilter,
@@ -765,13 +799,17 @@ export function QueueBoard({
   onPublish,
   onDelete,
   onMetrics,
+  onSyncTarget,
 }: {
   entries: Array<{ post: Post; target: Target; status: QueueStatus }>
   channels: Channel[]
+  tzOffsetMinutes: number
+  tzLabel: string
   search: string
   channelFilter: string
   statusFilter: QueueStatus | "all"
   busyTargetId: string | null
+  syncTargetId: string | null
   onSearch: (value: string) => void
   onChannelFilter: (value: string) => void
   onStatusFilter: (value: QueueStatus | "all") => void
@@ -782,6 +820,7 @@ export function QueueBoard({
   onPublish: (targetId: string) => void
   onDelete: (targetId: string) => void
   onMetrics: (post: Post, target: Target) => void
+  onSyncTarget: (targetId: string) => void
 }) {
   const columns: Array<{ key: QueueStatus; label: string }> = [
     { key: "draft", label: "Draft" },
@@ -852,6 +891,14 @@ export function QueueBoard({
                 )}
                 {items.map(({ post, target }) => {
                   const busy = busyTargetId === target.id
+                  const isSyncing = syncTargetId === target.id
+                  const canSync = canSyncMetaTarget(target)
+                  const autoSynced = isAutoSyncedNote(target.metrics?.notes)
+                  const syncedAt = formatIsoLocal(
+                    target.metrics?.recordedAt,
+                    tzOffsetMinutes,
+                    tzLabel
+                  )
                   return (
                     <article key={target.id} className="rounded-lg border p-3">
                       <div className="flex items-start justify-between gap-2">
@@ -883,6 +930,17 @@ export function QueueBoard({
                           ? `${target.scheduledLocal.dateKey} · ${target.scheduledLocal.timeKey}`
                           : "Belum dijadwalkan"}
                       </p>
+                      {column.key === "published" && syncedAt && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <Badge
+                            variant={autoSynced ? "secondary" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {autoSynced ? "Auto-sync Meta" : "Input manual"}
+                          </Badge>
+                          <span>{syncedAt}</span>
+                        </div>
+                      )}
                       {target.lastError && (
                         <p className="mt-2 rounded bg-destructive/10 p-2 text-xs text-destructive">
                           {target.lastError}
@@ -924,6 +982,19 @@ export function QueueBoard({
                             disabled={busy}
                           >
                             {busy ? "Memproses…" : "Dry-Run"}
+                          </Button>
+                        )}
+                        {column.key === "published" && canSync && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onSyncTarget(target.id)}
+                            disabled={busy}
+                          >
+                            <RefreshCw
+                              className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`}
+                            />
+                            {isSyncing ? "Menyinkronkan…" : "Sync Meta"}
                           </Button>
                         )}
                         {column.key === "published" && (

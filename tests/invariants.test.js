@@ -83,8 +83,8 @@ test('INV-01: atomic scheduler claim prevents double-publish race', async () => 
     // Reset and run concurrent processTarget calls
     app.db.prepare("UPDATE post_targets SET status='scheduled', attempts=0 WHERE id='t1'").run();
     const [r1, r2] = await Promise.all([
-      processTarget(app.db, app.config, 't1'),
-      processTarget(app.db, app.config, 't1'),
+      processTarget(app.db, app.config, 't1', { env: {}, fetchImpl: async () => { throw new Error('unexpected fetch'); } }),
+      processTarget(app.db, app.config, 't1', { env: {}, fetchImpl: async () => { throw new Error('unexpected fetch'); } }),
     ]);
     assert.equal([r1.claimed, r2.claimed].filter(Boolean).length, 1, 'exactly one concurrent call may claim');
     const logs = app.db.prepare("SELECT COUNT(*) AS c FROM publish_logs WHERE target_id='t1'").get().c;

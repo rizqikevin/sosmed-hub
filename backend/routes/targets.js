@@ -3,7 +3,7 @@
 const { sendJson, sendError, jsonBody } = require('../http');
 const { utcToLocalParts, parseToUtcIso, nowUtcIso } = require('../../lib/config');
 const { findNextAvailableSlot, processTarget, runDueTick } = require('../../lib/scheduler');
-const { syncTargetMetrics, syncDueMetrics } = require('../../lib/insights');
+const { syncTargetMetrics, syncDueMetrics, toSafeInsightsErrorMessage } = require('../../lib/insights');
 
 module.exports = function register(router, { db, config, env, fetchImpl }) {
   router.put('/api/targets/:id/reschedule', jsonBody, (req, res) => {
@@ -115,8 +115,8 @@ module.exports = function register(router, { db, config, env, fetchImpl }) {
       const out = await syncTargetMetrics(db, config, req.params.id, { env, fetchImpl });
       if (!out.ok && out.skipped) return sendError(res, 400, out.reason);
       return sendJson(res, out.ok ? 200 : 502, out);
-    } catch {
-      return sendError(res, 502, 'Gagal sinkronisasi metrik Meta.');
+    } catch (err) {
+      return sendError(res, 502, toSafeInsightsErrorMessage(err));
     }
   });
 

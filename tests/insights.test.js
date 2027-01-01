@@ -165,10 +165,17 @@ test('syncTargetMetrics skips dry_run targets and upserts live Meta metrics', as
     assert.equal(saved.shares, 9);
 
     assert.equal(saved.views, 120);
-    for (const failure of [
-      () => new Response('fb_secret_tok', { status: 403 }),
-      () => Response.json({ data: [] }),
-      () => { throw new Error('Bearer fb_secret_tok'); },
+    for (const [failure, expectedPattern] of [
+      [() => new Response('fb_secret_tok', { status: 403 }), /Izin insights Facebook ditolak.*HTTP 403.*read_insights/],
+      [() => Response.json({ error: { code: 200, error_subcode: 7, message: 'fb_secret_tok' } }, { status: 400 }), /Izin insights Facebook ditolak.*HTTP 400, kode 200\/7.*read_insights/],
+      [() => Response.json({ error: { code: 190, message: 'fb_secret_tok' } }, { status: 400 }), /Token Facebook tidak valid atau kedaluwarsa.*HTTP 400, kode 190/],
+      [() => Response.json({ error: { code: 100, message: 'fb_secret_tok' } }, { status: 400 }), /metrik tidak valid.*HTTP 400, kode 100/],
+      [() => Response.json({ error: { code: 17, message: 'fb_secret_tok' } }, { status: 429 }), /Batas permintaan API Facebook tercapai.*HTTP 429, kode 17/],
+      [() => Response.json({ error: { code: 803, message: 'fb_secret_tok' } }, { status: 404 }), /Postingan Facebook tidak ditemukan.*HTTP 404, kode 803/],
+      [() => new Response('fb_secret_tok', { status: 500 }), /Server Meta sedang bermasalah.*HTTP 500/],
+      [() => Response.json({ data: [] }), /Data metrik Facebook dari Meta tidak lengkap.*post_media_view/],
+      [() => { const e = new Error('fb_secret_tok'); e.name = 'TimeoutError'; throw e; }, /melewati batas waktu/],
+      [() => { throw new Error('Bearer fb_secret_tok'); }, /^Gagal sinkronisasi metrik Meta\.$/],
     ]) {
       const results = await syncDueMetrics(app.db, app.config, {
         env: { FB_TOKEN: 'fb_secret_tok' },
@@ -176,6 +183,7 @@ test('syncTargetMetrics skips dry_run targets and upserts live Meta metrics', as
         nowIso: '2027-01-01T02:00:00.000Z',
       });
       assert.equal(results[0].ok, false);
+      assert.match(results[0].error, expectedPattern);
       assert.doesNotMatch(JSON.stringify(results), /fb_secret_tok/);
       assert.deepEqual(app.db.prepare('SELECT * FROM post_metrics WHERE target_id = ?').get('tgt_fb_live'), saved);
     }
@@ -218,6 +226,43 @@ test('POST /api/targets/:id/sync-metrics and /api/metrics/sync endpoints work', 
     assert.equal(batchRes.status, 200);
     const json = await batchRes.json();
     assert.equal(typeof json.processed, 'number');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('POST /api/targets/:id/sync-metrics returns clear safe error messages without leaking secrets', async () => {
+  const { app, cleanup } = makeTempApp({
+    env: { IG_TOK: 'ig_super_secret' },
+    fetchImpl: async (url) => {
+      if (String(url).includes('/insights')) {
+        return Response.json(
+          { error: { code: 200, message: 'requires instagram_manage_insights ig_super_secret' } },
+          { status: 403 }
+        );
+      }
+      return Response.json({ like_count: 10, comments_count: 2 });
+    },
+  });
+  try {
+    const ch = app.db.prepare("SELECT id FROM channels WHERE platform = 'instagram' LIMIT 1").get();
+    const now = new Date().toISOString();
+    app.db.prepare("UPDATE channels SET env_token_key = 'IG_TOK', account_external_id = '999' WHERE id = ?").run(ch.id);
+    app.db.prepare(
+      "INSERT INTO posts (id, title, global_caption, created_at, updated_at) VALUES ('p_ig_err','IG Err','Caption',?,?)"
+    ).run(now, now);
+    app.db.prepare(
+      `INSERT INTO post_targets
+       (id, post_id, channel_id, status, publish_mode, external_post_id, published_at, idempotency_key, created_at, updated_at)
+       VALUES ('tgt_ig_err','p_ig_err',?,'published','live','178999',?,'ik_ig_err',?,?)`
+    ).run(ch.id, now, now, now);
+
+    const { baseUrl, fetch } = await startHttp(app);
+    const res = await fetch(`${baseUrl}/api/targets/tgt_ig_err/sync-metrics`, { method: 'POST' });
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.match(body.error, /Izin insights Instagram ditolak.*HTTP 403, kode 200.*instagram_manage_insights/);
+    assert.doesNotMatch(JSON.stringify(body), /ig_super_secret/);
   } finally {
     await cleanup();
   }

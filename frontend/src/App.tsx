@@ -25,6 +25,7 @@ import {
 import { AppDialogs } from "@/components/app-dialogs"
 import { AssistantBoard } from "@/components/assistant-board"
 import { AutomationsBoard } from "@/components/automations-board"
+import { TemplatesBoard } from "@/components/templates-board"
 import { useAssistant } from "@/hooks/use-assistant"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useDashboard } from "@/hooks/use-dashboard"
@@ -51,6 +52,8 @@ export function App() {
     metaAccounts,
     analytics,
     logs,
+    templates,
+    links,
     mediaSearch,
     setMediaSearch,
     mediaKindFilter,
@@ -91,10 +94,13 @@ export function App() {
     eventsByDate,
     posts,
     refresh,
+    refreshTemplatesAndLinks,
     moveCalendar,
     goToday,
     openComposer,
     openComposerForPost,
+    applyTemplateToComposer,
+    appendLinkToComposer,
     updateComposer,
     generateComposerContent,
     rescheduleTarget,
@@ -316,15 +322,17 @@ export function App() {
                   ? "Antrean & Draft"
                   : view === "media"
                     ? "Pustaka Media"
-                    : view === "accounts"
-                      ? "Akun & Integrasi"
-                      : view === "analytics"
-                        ? "Aktivitas & Metrik"
-                        : view === "automations"
-                          ? "Auto-Reply & DM"
-                          : view === "assistant"
-                            ? "Asisten AI"
-                            : "Importer"}
+                    : view === "templates"
+                      ? "Template & Link"
+                      : view === "accounts"
+                        ? "Akun & Integrasi"
+                        : view === "analytics"
+                          ? "Aktivitas & Metrik"
+                          : view === "automations"
+                            ? "Auto-Reply & DM"
+                            : view === "assistant"
+                              ? "Asisten AI"
+                              : "Importer"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {view === "calendar"
@@ -333,15 +341,17 @@ export function App() {
                   ? "Kelola draft, jadwal, kegagalan, dan postingan selesai."
                   : view === "media"
                     ? "Simpan, pratinjau, dan kelola aset konten."
-                    : view === "accounts"
-                      ? "Atur channel, status koneksi, dan integrasi Meta."
-                      : view === "analytics"
-                        ? "Ringkasan aktual dari database lokal dan log audit publikasi."
-                        : view === "automations"
-                          ? "Balas komentar dan kirim Private Reply/DM otomatis untuk Instagram & Facebook."
-                          : view === "assistant"
-                            ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
-                            : "Muat paket Siap Upload ke Composer."}
+                    : view === "templates"
+                      ? "Kelola pustaka template per niche serta short link ber-UTM untuk campaign."
+                      : view === "accounts"
+                        ? "Atur channel, status koneksi, dan integrasi Meta."
+                        : view === "analytics"
+                          ? "Ringkasan aktual dari database lokal dan log audit publikasi."
+                          : view === "automations"
+                            ? "Balas komentar dan kirim Private Reply/DM otomatis untuk Instagram & Facebook."
+                            : view === "assistant"
+                              ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
+                              : "Muat paket Siap Upload ke Composer."}
             </p>
             </div>
           </div>
@@ -475,6 +485,18 @@ export function App() {
               onEdit={openChannelEditor}
               onDelete={deleteChannel}
               onDeleteSlot={deleteChannelSlot}
+            />
+          ) : view === "templates" ? (
+            <TemplatesBoard
+              templates={templates}
+              links={links}
+              platforms={data?.platforms ?? []}
+              publicBaseUrlConfigured={Boolean(
+                data?.runtime?.publicBaseUrlConfigured
+              )}
+              onRefresh={refreshTemplatesAndLinks}
+              onUseTemplate={applyTemplateToComposer}
+              onInsertLink={appendLinkToComposer}
             />
           ) : view === "media" ? (
             <MediaBoard
@@ -633,6 +655,10 @@ export function App() {
       <AppDialogs
         data={data}
         activeChannels={activeChannels}
+        templates={templates}
+        links={links}
+        onApplyTemplate={applyTemplateToComposer}
+        onAppendLink={appendLinkToComposer}
         composerOpen={composerOpen}
         setComposerOpen={setComposerOpen}
         composer={composer}

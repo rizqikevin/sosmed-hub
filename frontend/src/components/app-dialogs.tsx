@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react"
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -12,12 +12,9 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  DEFAULT_NICHES,
+  TEMPLATE_KIND_LABELS,
+} from "@/components/templates-board"
 import { Textarea } from "@/components/ui/textarea"
 import type {
   Bootstrap,
@@ -25,12 +22,18 @@ import type {
   ChannelForm,
   ComposerAction,
   ComposerForm,
+  ContentTemplate,
   MetricsForm,
+  ShortLink,
 } from "@/lib/types"
 
 type AppDialogsProps = {
   data: Bootstrap | null
   activeChannels: Channel[]
+  templates: ContentTemplate[]
+  links: ShortLink[]
+  onApplyTemplate: (template: ContentTemplate) => void
+  onAppendLink: (link: ShortLink, field: "caption" | "firstComment") => void
   composerOpen: boolean
   setComposerOpen: (open: boolean) => void
   composer: ComposerForm
@@ -64,19 +67,15 @@ type AppDialogsProps = {
 }
 
 const weekDays = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
-const pillars = [
-  "Edukasi Teknologi",
-  "Tips Praktis",
-  "Promosi Unit",
-  "Behind the Scenes",
-  "Storytelling",
-  "Umum",
-]
 const metricFields = ["views", "likes", "comments", "saves", "shares"] as const
 
 export function AppDialogs({
   data,
   activeChannels,
+  templates,
+  links,
+  onApplyTemplate,
+  onAppendLink,
   composerOpen,
   setComposerOpen,
   composer,
@@ -108,6 +107,10 @@ export function AppDialogs({
         onOpenChange={setComposerOpen}
         data={data}
         activeChannels={activeChannels}
+        templates={templates}
+        links={links}
+        onApplyTemplate={onApplyTemplate}
+        onAppendLink={onAppendLink}
         composer={composer}
         composerError={composerError}
         composerBusy={composerBusy}
@@ -143,6 +146,10 @@ type ComposerDialogProps = Pick<
   AppDialogsProps,
   | "data"
   | "activeChannels"
+  | "templates"
+  | "links"
+  | "onApplyTemplate"
+  | "onAppendLink"
   | "composer"
   | "composerError"
   | "composerBusy"
@@ -161,6 +168,10 @@ function ComposerDialog({
   onOpenChange,
   data,
   activeChannels,
+  templates,
+  links,
+  onApplyTemplate,
+  onAppendLink,
   composer,
   composerError,
   composerBusy,
@@ -170,9 +181,38 @@ function ComposerDialog({
   updateComposer,
   saveComposer,
 }: ComposerDialogProps) {
+  const [selectedTemplateId, setSelectedTemplateId] = useState("")
+  const [selectedLinkId, setSelectedLinkId] = useState("")
+
+  const nicheOptions = useMemo(() => {
+    const unique = new Set<string>(DEFAULT_NICHES)
+    for (const tpl of templates) {
+      if (tpl.niche) unique.add(tpl.niche)
+    }
+    for (const lnk of links) {
+      if (lnk.niche) unique.add(lnk.niche)
+    }
+    if (composer.pillar.trim()) unique.add(composer.pillar.trim())
+    return [...unique]
+  }, [templates, links, composer.pillar])
+
+  const activeLinks = useMemo(
+    () => links.filter((item) => item.active),
+    [links]
+  )
+  const selectedTemplate = templates.find(
+    (item) => item.id === selectedTemplateId
+  )
+  const selectedLink = activeLinks.find((item) => item.id === selectedLinkId)
+  const inheritedFirstComments = activeChannels.filter(
+    (channel) =>
+      composer.channelIds.includes(channel.id) &&
+      channel.defaultFirstComment?.trim()
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {composer.editingPostId ? "Edit Postingan" : "Buat Postingan Baru"}
@@ -235,24 +275,22 @@ function ComposerDialog({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="react-composer-pillar">Pilar konten</Label>
-              <Select
+              <Label htmlFor="react-composer-pillar">Niche / pilar konten</Label>
+              <Input
+                id="react-composer-pillar"
+                list="react-composer-niche-options"
                 value={composer.pillar}
-                onValueChange={(value) =>
-                  value && updateComposer("pillar", value)
+                onChange={(event) =>
+                  updateComposer("pillar", event.target.value)
                 }
-              >
-                <SelectTrigger id="react-composer-pillar" className="w-full">
-                  <SelectValue placeholder="Pilih pilar" />
-                </SelectTrigger>
-                <SelectContent>
-                  {pillars.map((pillar) => (
-                    <SelectItem key={pillar} value={pillar}>
-                      {pillar}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder="Misal: Edukasi Teknologi"
+                maxLength={60}
+              />
+              <datalist id="react-composer-niche-options">
+                {nicheOptions.map((niche) => (
+                  <option key={niche} value={niche} />
+                ))}
+              </datalist>
             </div>
           </div>
 
@@ -288,6 +326,95 @@ function ComposerDialog({
             {aiError && <p className="text-xs text-destructive" role="alert">{aiError}</p>}
           </fieldset>
 
+          <div className="min-w-0 grid gap-2.5 rounded-lg border bg-muted/20 p-3">
+            <div>
+              <p className="text-sm font-medium">Template & Short Link</p>
+              <p className="text-xs text-muted-foreground">
+                Sisipkan template per niche atau short link ber-UTM langsung ke
+                draft ini.
+              </p>
+            </div>
+            {templates.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Pilih template konten"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  value={selectedTemplate?.id ?? ""}
+                  onChange={(event) =>
+                    setSelectedTemplateId(event.target.value)
+                  }
+                >
+                  <option value="">Pilih template…</option>
+                  {templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      [{TEMPLATE_KIND_LABELS[tpl.kind]}] {tpl.name} ·{" "}
+                      {tpl.niche}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!selectedTemplate}
+                  onClick={() => {
+                    if (selectedTemplate) onApplyTemplate(selectedTemplate)
+                  }}
+                >
+                  Pakai Template
+                </Button>
+              </div>
+            )}
+            {activeLinks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Pilih short link UTM"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  value={selectedLink?.id ?? ""}
+                  onChange={(event) => setSelectedLinkId(event.target.value)}
+                >
+                  <option value="">Pilih short link…</option>
+                  {activeLinks.map((lnk) => (
+                    <option key={lnk.id} value={lnk.id}>
+                      {lnk.label} ({lnk.shortPath}) · {lnk.niche}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex shrink-0 gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!selectedLink}
+                    onClick={() => {
+                      if (selectedLink) onAppendLink(selectedLink, "caption")
+                    }}
+                  >
+                    + Caption
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!selectedLink}
+                    onClick={() => {
+                      if (selectedLink)
+                        onAppendLink(selectedLink, "firstComment")
+                    }}
+                  >
+                    + Komentar
+                  </Button>
+                </div>
+              </div>
+            )}
+            {templates.length === 0 && activeLinks.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Belum ada template atau short link aktif. Tambahkan di menu
+                Template & Link.
+              </p>
+            )}
+          </div>
+
           <div className="grid gap-2">
             <Label htmlFor="react-composer-caption">Caption global</Label>
             <Textarea
@@ -312,6 +439,18 @@ function ComposerDialog({
               }
               placeholder="Pertanyaan pemantik diskusi atau tautan..."
             />
+            {!composer.firstComment.trim() &&
+              inheritedFirstComments.length > 0 && (
+                <p className="line-clamp-2 text-xs text-muted-foreground">
+                  Kosong = otomatis pakai komentar default:{" "}
+                  {inheritedFirstComments
+                    .map(
+                      (channel) =>
+                        `${channel.name} ("${channel.defaultFirstComment?.trim()}")`
+                    )
+                    .join(" · ")}
+                </p>
+              )}
           </div>
           <div className="grid gap-2 sm:max-w-xs">
             <Label htmlFor="react-composer-schedule">
@@ -388,7 +527,7 @@ function ChannelDialog({
 }: ChannelDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {channelForm?.id ? "Atur Channel" : "Tambah Channel Baru"}
@@ -530,6 +669,28 @@ function ChannelDialog({
                   })
                 }
               />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="channel-default-first-comment">
+                Komentar Pertama Default (opsional)
+              </Label>
+              <Textarea
+                id="channel-default-first-comment"
+                value={channelForm.defaultFirstComment}
+                onChange={(event) =>
+                  setChannelForm({
+                    ...channelForm,
+                    defaultFirstComment: event.target.value,
+                  })
+                }
+                placeholder="Misal: Cek panduan lengkap & link di /r/panduan"
+                rows={2}
+                maxLength={2200}
+              />
+              <p className="text-xs text-muted-foreground">
+                Dipakai otomatis saat postingan dan override channel
+                mengosongkan komentar pertama.
+              </p>
             </div>
             {channelForm.id && (
               <div className="grid gap-2 border-t pt-3">

@@ -70,3 +70,38 @@ test('Only GET/POST /api/meta/webhook bypass Google session auth',async t=>{
   assert.notEqual(postBody.error,'Silakan login.');
   assert.match(postBody.error,/App Secret Meta|X-Hub-Signature-256/);
 });
+test('Only GET/HEAD /r/:slug bypass Google session auth',async t=>{
+  const base=await setup(t);
+  for(const [method,p] of [
+    ['GET','/api/templates'],
+    ['POST','/api/templates'],
+    ['GET','/api/links'],
+    ['POST','/api/links'],
+  ]){
+    const r=await fetch(base+p,{method,redirect:'manual'});
+    assert.equal(r.status,401,method+' '+p);
+    const body=await r.json();
+    assert.equal(body.error,'Silakan login.');
+  }
+  for(const [method,p] of [
+    ['POST','/r/promo-demo'],
+    ['PUT','/r/promo-demo'],
+    ['DELETE','/r/promo-demo'],
+    ['GET','/r/INVALID'],
+    ['GET','/r/a/b'],
+  ]){
+    const r=await fetch(base+p,{method,redirect:'manual'});
+    assert.equal(r.status,303,method+' '+p);
+    assert.equal(r.headers.get('location'),'/login',method+' '+p);
+  }
+  const getRes=await fetch(base+'/r/tidak-ada',{redirect:'manual'});
+  assert.equal(getRes.status,404);
+  const getBody=await getRes.json();
+  assert.match(getBody.error,/Tautan pendek/);
+
+  const headRes=await fetch(base+'/r/tidak-ada',{method:'HEAD',redirect:'manual'});
+  assert.equal(headRes.status,404);
+
+  const reservedRes=await fetch(base+'/r/api',{redirect:'manual'});
+  assert.equal(reservedRes.status,404);
+});

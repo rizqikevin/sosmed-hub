@@ -8,8 +8,10 @@ import type {
   AutomationSimResult,
   AutomationStatus,
   Bootstrap,
+  ContentTemplate,
   MediaAsset,
   Post,
+  ShortLink,
 } from "./types"
 
 type HttpError = Error & { status?: number }
@@ -195,5 +197,81 @@ export async function simulateAutomation(payload: {
   })
   if (!response.ok)
     await throwResponseError(response, "Gagal menjalankan simulasi komentar")
+  return response.json()
+}
+
+export async function loadTemplatesData(): Promise<ContentTemplate[]> {
+  const response = await getJson<{ templates: ContentTemplate[] }>(
+    "/api/templates"
+  )
+  return response.templates
+}
+
+export async function saveContentTemplate(
+  payload: Record<string, unknown>,
+  id?: string | null
+): Promise<{ template: ContentTemplate }> {
+  const url = id ? `/api/templates/${encodeURIComponent(id)}` : "/api/templates"
+  const response = await fetch(url, {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menyimpan template konten")
+  return response.json()
+}
+
+export async function deleteContentTemplate(
+  id: string
+): Promise<{ deleted: boolean }> {
+  const response = await fetch(`/api/templates/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menghapus template konten")
+  return response.json()
+}
+
+export async function markTemplateUsed(
+  id: string
+): Promise<{ template: ContentTemplate }> {
+  const response = await fetch(
+    `/api/templates/${encodeURIComponent(id)}/use`,
+    { method: "POST" }
+  )
+  if (!response.ok)
+    await throwResponseError(response, "Gagal mencatat pemakaian template")
+  return response.json()
+}
+
+export async function loadShortLinksData(): Promise<ShortLink[]> {
+  const response = await getJson<{ links: ShortLink[] }>("/api/links")
+  return response.links
+}
+
+export async function saveShortLink(
+  payload: Record<string, unknown>,
+  id?: string | null
+): Promise<{ link: ShortLink }> {
+  const url = id ? `/api/links/${encodeURIComponent(id)}` : "/api/links"
+  const response = await fetch(url, {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menyimpan short link")
+  return response.json()
+}
+
+export async function deleteShortLink(
+  id: string
+): Promise<{ deleted: boolean }> {
+  const response = await fetch(`/api/links/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  })
+  if (!response.ok)
+    await throwResponseError(response, "Gagal menghapus short link")
   return response.json()
 }

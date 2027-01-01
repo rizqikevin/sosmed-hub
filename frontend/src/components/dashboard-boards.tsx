@@ -3,6 +3,7 @@ import {
   Activity,
   Bot,
   CalendarDays,
+  FileText,
   Image,
   Layers3,
   MessageSquare,
@@ -35,6 +36,7 @@ export const navItems = [
   { view: "calendar", label: "Kalender", icon: CalendarDays },
   { view: "queue", label: "Antrean & Draft", icon: Layers3 },
   { view: "media", label: "Pustaka Media", icon: Image },
+  { view: "templates", label: "Template & Link", icon: FileText },
   { view: "accounts", label: "Akun & Integrasi", icon: Radio },
   { view: "analytics", label: "Aktivitas & Metrik", icon: Activity },
   { view: "automations", label: "Auto-Reply & DM", icon: Bot },
@@ -526,6 +528,14 @@ export function AccountsBoard({
                 <span className="font-medium text-foreground">Status API:</span>{" "}
                 {channel.effectiveReason ?? "Tidak ada keterangan"}
               </p>
+              {channel.defaultFirstComment?.trim() && (
+                <p className="line-clamp-2 rounded-md bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">
+                    Komentar default:
+                  </span>{" "}
+                  {channel.defaultFirstComment}
+                </p>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 {(channel.slots ?? []).map((slot) => (
                   <span

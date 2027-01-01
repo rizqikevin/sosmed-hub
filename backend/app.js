@@ -21,6 +21,7 @@ const registerAi = require('./routes/ai');
 const registerAssistant = require('./routes/assistant');
 const registerTelegram = require('./routes/telegram');
 const registerAutomations = require('./routes/automations');
+const registerTemplates = require('./routes/templates');
 
 function createApp(overrides = {}) {
   const config = getConfig(overrides);
@@ -85,6 +86,7 @@ function createApp(overrides = {}) {
   registerPosts(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerTargets(router, { db, config, env, fetchImpl: overrides.fetchImpl });
   registerMedia(router, { db, config, env });
+  registerTemplates(router, { db, config });
   app.use(router);
 
   const reactIndex = path.join(config.publicDir, 'react', 'index.html');

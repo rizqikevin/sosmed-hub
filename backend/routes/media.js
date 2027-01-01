@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const express = require('express');
 const { sendJson, sendError, jsonParser } = require('../http');
-const { signedMedia } = require('../../lib/auth');
+const { signedMedia } = require('../middleware/auth');
 const {
   saveMediaBuffer, deleteMediaAsset, resolveSafeMediaPath, getSigningSecret,
   verifyPublicMediaSignature, parseByteRange, ensureVideoThumbnail,

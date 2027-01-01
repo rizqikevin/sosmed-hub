@@ -6,13 +6,14 @@ const path = require('node:path');
 const { URL } = require('node:url');
 const express = require('express');
 
-const { createAuth } = require('../lib/auth');
+const { createAuth } = require('./middleware/auth');
 const { getConfig, utcToLocalParts, nowUtcIso } = require('../lib/config');
 const { openDatabase } = require('../lib/db');
 const { runDueTick } = require('../lib/scheduler');
 const { syncDueMetrics } = require('../lib/insights');
 const { metaConnect } = require('../lib/meta-connect');
 const { handleError, sendError } = require('./http');
+const registerMeta = require('./routes/meta');
 const registerChannels = require('./routes/channels');
 const registerPosts = require('./routes/posts');
 const registerTargets = require('./routes/targets');
@@ -76,9 +77,9 @@ function createApp(overrides = {}) {
     }
   });
 
-  // Register Meta webhook routes before meta.registerRoutes catch-all on /api/meta/*
+  // Register Meta webhook routes before registerMeta catch-all on /api/meta/*
   registerAutomations(router, { db, config, env, meta, fetchImpl: overrides.fetchImpl });
-  meta.registerRoutes(router);
+  registerMeta(router, { meta });
   registerWorkspace(router, { db, config, env, meta });
   registerAi(router, { config, fetchImpl: overrides.fetchImpl });
   registerAssistant(router, { db, config, env, fetchImpl: overrides.fetchImpl });

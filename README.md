@@ -14,7 +14,7 @@ Express 5 (backend/app.js)
   ├── Static React SPA           ──► public/react/ (hasil npm run frontend:build)
   ├── REST API /api/*            ──► workspace, posts, targets, channels, media,
   │                                  ai, assistant, automations, telegram, meta
-  ├── Google OAuth / sesi owner  ──► lib/auth.js (semua API internal butuh sesi)
+  ├── Google OAuth / sesi owner  ──► backend/middleware/auth.js (semua API internal butuh sesi)
   ├── SQLite                     ──► DATA_DIR/sosmed-hub.db + media/
   ├── Import Siap Upload (ro)    ──► IMPORT_BASE_DIR
   ├── Telegram Bot API & webhook ──► /api/telegram/webhook
@@ -105,7 +105,7 @@ npm run frontend:dev   # dev server Vite
 npm run frontend:build # build frontend ke public/react/
 ```
 
-Siapkan `.env` tanpa menimpa konfigurasi lama dan isi `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`. Hanya akun pemilik terverifikasi di `lib/auth.js` yang dapat masuk; semua API internal memerlukan sesi. Untuk akses HTTPS, arahkan tunnel (mis. Cloudflare Tunnel) ke port `4310`.
+Siapkan `.env` tanpa menimpa konfigurasi lama dan isi `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`. Hanya akun pemilik terverifikasi di `backend/middleware/auth.js` yang dapat masuk; semua API internal memerlukan sesi. Untuk akses HTTPS, arahkan tunnel (mis. Cloudflare Tunnel) ke port `4310`.
 
 ### Docker Compose
 

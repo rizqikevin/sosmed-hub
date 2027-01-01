@@ -1,5 +1,5 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
-import { RefreshCw } from "lucide-react"
+import { ArrowLeft, ArrowRight, Film, RefreshCw, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { formatIsoLocal } from "@/lib/date"
 import { isAutoSyncedNote } from "@/lib/metrics"
+import { validateForPlatform } from "@/lib/validation"
 import type {
   Bootstrap,
   Channel,
@@ -27,17 +28,22 @@ import type {
   ComposerAction,
   ComposerForm,
   ContentTemplate,
+  MediaAsset,
   MetricsForm,
+  PostFormat,
   ShortLink,
 } from "@/lib/types"
 
 type AppDialogsProps = {
   data: Bootstrap | null
   activeChannels: Channel[]
+  media: MediaAsset[]
   templates: ContentTemplate[]
   links: ShortLink[]
   onApplyTemplate: (template: ContentTemplate) => void
   onAppendLink: (link: ShortLink, field: "caption" | "firstComment") => void
+  onToggleMedia: (mediaId: string) => void
+  onMoveMedia: (mediaId: string, direction: -1 | 1) => void
   composerOpen: boolean
   setComposerOpen: (open: boolean) => void
   composer: ComposerForm
@@ -79,14 +85,26 @@ type AppDialogsProps = {
 
 const weekDays = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
 const metricFields = ["views", "likes", "comments", "saves", "shares"] as const
+const POST_FORMAT_OPTIONS: Array<{
+  value: PostFormat
+  label: string
+  hint: string
+}> = [
+  { value: "auto", label: "Auto / Feed", hint: "Feed, foto tunggal, atau Reels" },
+  { value: "carousel", label: "Carousel", hint: "Multi-media IG (2–10) & Threads (2–20)" },
+  { value: "stories", label: "Stories", hint: "1 foto/video 24 jam (IG & FB Page)" },
+]
 
 export function AppDialogs({
   data,
   activeChannels,
+  media,
   templates,
   links,
   onApplyTemplate,
   onAppendLink,
+  onToggleMedia,
+  onMoveMedia,
   composerOpen,
   setComposerOpen,
   composer,
@@ -122,10 +140,13 @@ export function AppDialogs({
         onOpenChange={setComposerOpen}
         data={data}
         activeChannels={activeChannels}
+        media={media}
         templates={templates}
         links={links}
         onApplyTemplate={onApplyTemplate}
         onAppendLink={onAppendLink}
+        onToggleMedia={onToggleMedia}
+        onMoveMedia={onMoveMedia}
         composer={composer}
         composerError={composerError}
         composerBusy={composerBusy}
@@ -169,10 +190,13 @@ type ComposerDialogProps = Pick<
   AppDialogsProps,
   | "data"
   | "activeChannels"
+  | "media"
   | "templates"
   | "links"
   | "onApplyTemplate"
   | "onAppendLink"
+  | "onToggleMedia"
+  | "onMoveMedia"
   | "composer"
   | "composerError"
   | "composerBusy"
@@ -191,10 +215,13 @@ function ComposerDialog({
   onOpenChange,
   data,
   activeChannels,
+  media,
   templates,
   links,
   onApplyTemplate,
   onAppendLink,
+  onToggleMedia,
+  onMoveMedia,
   composer,
   composerError,
   composerBusy,
@@ -206,6 +233,65 @@ function ComposerDialog({
 }: ComposerDialogProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState("")
   const [selectedLinkId, setSelectedLinkId] = useState("")
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false)
+
+  const mediaMap = useMemo(
+    () => new Map(media.map((asset) => [asset.id, asset])),
+    [media]
+  )
+  const selectedMedia = useMemo(
+    () =>
+      composer.mediaIds
+        .map((id) => mediaMap.get(id))
+        .filter((asset): asset is MediaAsset => Boolean(asset)),
+    [composer.mediaIds, mediaMap]
+  )
+  const formatChecks = useMemo(() => {
+    const platformMap = new Map(
+      (data?.platforms ?? []).map((platform) => [platform.id, platform])
+    )
+    const errors: string[] = []
+    const warnings: string[] = []
+    for (const channelId of composer.channelIds) {
+      const channel = activeChannels.find((item) => item.id === channelId)
+      if (!channel) continue
+      const spec = platformMap.get(channel.platform)
+      const override = composer.overrides[channelId]
+      const result = validateForPlatform(spec, {
+        caption: override?.caption || composer.caption,
+        title: override?.title || composer.title,
+        firstComment:
+          override?.firstComment ||
+          composer.firstComment ||
+          channel.defaultFirstComment ||
+          "",
+        mediaCount: composer.mediaIds.length,
+        postFormat: composer.postFormat,
+      })
+      errors.push(...result.errors)
+      warnings.push(...result.warnings)
+    }
+    return {
+      errors: [...new Set(errors)],
+      warnings: [...new Set(warnings)],
+    }
+  }, [
+    data?.platforms,
+    activeChannels,
+    composer.channelIds,
+    composer.overrides,
+    composer.caption,
+    composer.title,
+    composer.firstComment,
+    composer.mediaIds.length,
+    composer.postFormat,
+  ])
+  const hasAutoReelCover =
+    composer.postFormat !== "stories" &&
+    composer.postFormat !== "carousel" &&
+    selectedMedia.length === 1 &&
+    selectedMedia[0].mediaKind === "video" &&
+    Boolean(selectedMedia[0].thumbnailUrl)
 
   const nicheOptions = useMemo(() => {
     const unique = new Set<string>(DEFAULT_NICHES)
@@ -280,6 +366,210 @@ function ComposerDialog({
                 </label>
               ))}
             </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label id="react-composer-format-label">Format postingan</Label>
+            <div
+              className="grid gap-2 sm:grid-cols-3"
+              role="group"
+              aria-labelledby="react-composer-format-label"
+            >
+              {POST_FORMAT_OPTIONS.map((opt) => {
+                const active =
+                  composer.postFormat === opt.value ||
+                  (opt.value === "auto" && composer.postFormat === "feed")
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateComposer("postFormat", opt.value)}
+                    className={`rounded-md border px-3 py-2 text-left transition-colors ${active ? "border-primary bg-primary/10 text-foreground" : "border-input bg-background text-muted-foreground hover:bg-muted/50"}`}
+                  >
+                    <p className="text-sm font-medium text-foreground">
+                      {opt.label}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {opt.hint}
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+            {formatChecks.errors.length > 0 && (
+              <div
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                role="alert"
+              >
+                {formatChecks.errors.map((err) => (
+                  <p key={err}>{err}</p>
+                ))}
+              </div>
+            )}
+            {formatChecks.errors.length === 0 &&
+              formatChecks.warnings.length > 0 && (
+                <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                  {formatChecks.warnings.map((warn) => (
+                    <p key={warn}>{warn}</p>
+                  ))}
+                </div>
+              )}
+          </div>
+
+          <div className="grid gap-2 rounded-lg border bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium">
+                  Media terlampir ({selectedMedia.length})
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Urutan media dipakai sebagai urutan slide Carousel. Video
+                  Reels otomatis memakai thumbnail ffmpeg bila tanpa sampul
+                  khusus.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setMediaPickerOpen((openNow) => !openNow)}
+              >
+                {mediaPickerOpen ? "Tutup Pustaka" : "Pilih dari Pustaka"}
+              </Button>
+            </div>
+            {selectedMedia.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {selectedMedia.map((asset, index) => (
+                  <div
+                    key={asset.id}
+                    className="overflow-hidden rounded-md border bg-background"
+                  >
+                    <div className="relative aspect-video bg-muted">
+                      {asset.mediaKind === "image" ? (
+                        <img
+                          className="size-full object-cover"
+                          src={asset.url}
+                          alt={asset.altText || asset.originalName}
+                        />
+                      ) : asset.thumbnailUrl ? (
+                        <img
+                          className="size-full object-cover"
+                          src={asset.thumbnailUrl}
+                          alt={asset.altText || asset.originalName}
+                        />
+                      ) : (
+                        <div className="grid size-full place-items-center text-muted-foreground">
+                          <Film className="size-5" />
+                        </div>
+                      )}
+                      <span className="absolute top-1.5 left-1.5 rounded bg-background/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+                        #{index + 1}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Hapus ${asset.originalName} dari postingan`}
+                        className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded bg-background/90 text-foreground hover:bg-destructive hover:text-destructive-foreground"
+                        onClick={() => onToggleMedia(asset.id)}
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                      <p
+                        className="truncate text-[11px] font-medium"
+                        title={asset.originalName}
+                      >
+                        {asset.originalName}
+                      </p>
+                      <div className="flex shrink-0 gap-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-6"
+                          aria-label={`Geser ${asset.originalName} ke kiri`}
+                          disabled={index === 0}
+                          onClick={() => onMoveMedia(asset.id, -1)}
+                        >
+                          <ArrowLeft className="size-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-6"
+                          aria-label={`Geser ${asset.originalName} ke kanan`}
+                          disabled={index === selectedMedia.length - 1}
+                          onClick={() => onMoveMedia(asset.id, 1)}
+                        >
+                          <ArrowRight className="size-3" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {hasAutoReelCover && (
+              <p className="text-xs text-muted-foreground">
+                Sampul otomatis dari frame video (ffmpeg) siap dikirim sebagai
+                cover Reels.
+              </p>
+            )}
+            {mediaPickerOpen && (
+              <div className="max-h-56 overflow-y-auto rounded-md border bg-background p-2">
+                {media.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-muted-foreground">
+                    Belum ada media di pustaka. Unggah lewat menu Pustaka Media.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {media.map((asset) => {
+                      const checked = composer.mediaIds.includes(asset.id)
+                      const order = composer.mediaIds.indexOf(asset.id)
+                      return (
+                        <button
+                          key={asset.id}
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() => onToggleMedia(asset.id)}
+                          className={`overflow-hidden rounded-md border text-left ${checked ? "border-primary ring-2 ring-primary/30" : "border-input hover:bg-muted/40"}`}
+                        >
+                          <div className="relative aspect-video bg-muted">
+                            {asset.mediaKind === "image" ? (
+                              <img
+                                className="size-full object-cover"
+                                src={asset.url}
+                                alt={asset.altText || asset.originalName}
+                              />
+                            ) : asset.thumbnailUrl ? (
+                              <img
+                                className="size-full object-cover"
+                                src={asset.thumbnailUrl}
+                                alt={asset.altText || asset.originalName}
+                              />
+                            ) : (
+                              <div className="grid size-full place-items-center text-muted-foreground">
+                                <Film className="size-5" />
+                              </div>
+                            )}
+                            {checked && (
+                              <span className="absolute top-1.5 right-1.5 rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary-foreground">
+                                #{order + 1}
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate px-2 py-1 text-[11px]">
+                            {asset.originalName}
+                          </p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-[1fr_220px]">

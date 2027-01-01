@@ -741,6 +741,7 @@ export function MediaBoard({
                   <video
                     className="size-full object-cover"
                     src={asset.url}
+                    poster={asset.thumbnailUrl ?? undefined}
                     muted
                     controls
                     preload="metadata"
@@ -922,13 +923,23 @@ export function QueueBoard({
                             {post.title || "Tanpa judul"}
                           </p>
                         </div>
-                        <Badge
-                          variant={
-                            column.key === "failed" ? "destructive" : "outline"
-                          }
-                        >
-                          {column.label}
-                        </Badge>
+                        <div className="flex flex-col items-end gap-1">
+                          <Badge
+                            variant={
+                              column.key === "failed" ? "destructive" : "outline"
+                            }
+                          >
+                            {column.label}
+                          </Badge>
+                          {(target.postFormat === "carousel" ||
+                            target.postFormat === "stories") && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {target.postFormat === "carousel"
+                                ? `Carousel${(post.media?.length ?? 0) > 0 ? ` (${post.media?.length})` : ""}`
+                                : "Stories"}
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                       <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">
                         {target.effectiveCaption ||

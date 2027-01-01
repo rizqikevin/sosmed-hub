@@ -123,6 +123,7 @@ export function useDashboard() {
     firstComment: "",
     aiPrompt: "",
     aiTone: "personal",
+    postFormat: "auto",
     scheduledLocal: "",
     channelIds: [],
     mediaIds: [],
@@ -353,6 +354,7 @@ export function useDashboard() {
       firstComment: "",
       aiPrompt: "",
       aiTone: "personal",
+      postFormat: "auto",
       scheduledLocal: defaultSchedule(data?.nowLocal),
       channelIds: firstChannel ? [firstChannel.id] : [],
       mediaIds: [],
@@ -380,6 +382,7 @@ export function useDashboard() {
       firstComment: post.firstComment ?? "",
       aiPrompt: "",
       aiTone: "personal",
+      postFormat: target.postFormat ?? "auto",
       scheduledLocal:
         firstSchedule?.isoLocal ??
         `${firstSchedule?.dateKey ?? ""}T${firstSchedule?.timeKey ?? "19:00"}`,
@@ -404,6 +407,7 @@ export function useDashboard() {
       firstComment: "",
       aiPrompt: "",
       aiTone: "personal",
+      postFormat: "auto",
       scheduledLocal: defaultSchedule(data?.nowLocal),
       channelIds: firstChannel ? [firstChannel.id] : [],
       mediaIds: [],
@@ -577,6 +581,7 @@ export function useDashboard() {
           globalCaption: composer.caption,
           firstComment: composer.firstComment,
           pillar: composer.pillar,
+          postFormat: composer.postFormat,
           action,
           scheduledLocal:
             action === "schedule" ? composer.scheduledLocal : undefined,
@@ -585,8 +590,16 @@ export function useDashboard() {
         }),
       })
       const result = await response.json().catch(() => ({}))
-      if (!response.ok)
-        throw new Error(result.error || `Gagal menyimpan (${response.status})`)
+      if (!response.ok) {
+        const details = Array.isArray(result.details)
+          ? result.details.filter(Boolean).join(" ")
+          : ""
+        throw new Error(
+          [result.error || `Gagal menyimpan (${response.status})`, details]
+            .filter(Boolean)
+            .join(" — ")
+        )
+      }
       setComposerOpen(false)
       await refresh()
     } catch (reason) {
@@ -649,7 +662,38 @@ export function useDashboard() {
     }
   }
 
+  function toggleComposerMedia(mediaId: string) {
+    setComposer((current) => ({
+      ...current,
+      mediaIds: current.mediaIds.includes(mediaId)
+        ? current.mediaIds.filter((id) => id !== mediaId)
+        : [...current.mediaIds, mediaId],
+    }))
+  }
+
+  function moveComposerMedia(mediaId: string, direction: -1 | 1) {
+    setComposer((current) => {
+      const idx = current.mediaIds.indexOf(mediaId)
+      const nextIdx = idx + direction
+      if (idx < 0 || nextIdx < 0 || nextIdx >= current.mediaIds.length) {
+        return current
+      }
+      const nextIds = [...current.mediaIds]
+      const [item] = nextIds.splice(idx, 1)
+      nextIds.splice(nextIdx, 0, item)
+      return { ...current, mediaIds: nextIds }
+    })
+  }
+
   function useMediaInComposer(asset: MediaAsset) {
+    if (composerOpen) {
+      setComposer((current) =>
+        current.mediaIds.includes(asset.id)
+          ? current
+          : { ...current, mediaIds: [...current.mediaIds, asset.id] }
+      )
+      return
+    }
     openComposer()
     setComposer((current) => ({ ...current, mediaIds: [asset.id] }))
   }
@@ -701,6 +745,7 @@ export function useDashboard() {
         firstComment: "",
         aiPrompt: "",
         aiTone: "personal",
+        postFormat: result.media.length > 1 ? "carousel" : "auto",
         scheduledLocal: defaultSchedule(data?.nowLocal),
         channelIds: activeChannels[0] ? [activeChannels[0].id] : [],
         mediaIds: result.media.map((asset) => asset.id),
@@ -1265,6 +1310,8 @@ export function useDashboard() {
     saveComposer,
     uploadMediaFiles,
     deleteMedia,
+    toggleComposerMedia,
+    moveComposerMedia,
     useMediaInComposer,
     scanImporter,
     loadImporterBundle,

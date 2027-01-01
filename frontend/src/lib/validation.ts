@@ -1,4 +1,4 @@
-import type { Platform } from "./types"
+import type { Platform, PostFormat } from "./types"
 
 export type PlatformValidation = {
   errors: string[]
@@ -23,11 +23,13 @@ export function validateForPlatform(
     title = "",
     firstComment = "",
     mediaCount = 0,
+    postFormat = "auto",
   }: {
     caption?: string
     title?: string
     firstComment?: string
     mediaCount?: number
+    postFormat?: PostFormat
   } = {}
 ): PlatformValidation {
   if (!platform) {
@@ -48,9 +50,52 @@ export function validateForPlatform(
   const charCount = [...text].length
   const hashtagCount = countHashtags(text)
 
-  if (!trimmed && mediaCount === 0) {
-    errors.push(`${platform.label}: Caption kosong dan tidak ada media.`)
+  if (postFormat === "stories") {
+    if (platform.id === "threads") {
+      errors.push("Threads: Format Stories belum didukung oleh API Threads.")
+    } else if (mediaCount === 0) {
+      errors.push(
+        `${platform.label}: Format Stories wajib melampirkan 1 media (foto atau video).`
+      )
+    } else if (mediaCount > 1) {
+      errors.push(
+        `${platform.label}: Format Stories hanya mendukung 1 media (saat ini ${mediaCount}).`
+      )
+    }
+    if (
+      firstComment &&
+      (platform.id === "instagram" || platform.id === "facebook")
+    ) {
+      warnings.push(
+        `${platform.label}: Format Stories tidak mendukung komentar pertama otomatis.`
+      )
+    }
+  } else if (postFormat === "carousel") {
+    const maxItems = platform.maxCarouselItems ?? 0
+    if (platform.id === "facebook") {
+      errors.push(
+        "Facebook Page: Format Carousel belum didukung oleh API live."
+      )
+    } else if (mediaCount < 2) {
+      errors.push(
+        `${platform.label}: Format Carousel membutuhkan minimal 2 media (saat ini ${mediaCount}).`
+      )
+    } else if (maxItems > 0 && mediaCount > maxItems) {
+      errors.push(
+        `${platform.label}: Format Carousel maksimal ${maxItems} media (saat ini ${mediaCount}).`
+      )
+    }
+  } else {
+    if (!trimmed && mediaCount === 0) {
+      errors.push(`${platform.label}: Caption kosong dan tidak ada media.`)
+    }
+    if (platform.requiresMedia && mediaCount === 0) {
+      warnings.push(
+        `${platform.label}: Belum ada file media (foto/video) terlampir.`
+      )
+    }
   }
+
   if (charCount > platform.captionLimit) {
     errors.push(
       `${platform.label}: Caption melebihi batas (${charCount}/${platform.captionLimit} karakter).`
@@ -63,11 +108,6 @@ export function validateForPlatform(
   }
   if (platform.titleLimit > 0 && !cleanTitle) {
     warnings.push(`${platform.label}: Judul video belum diisi.`)
-  }
-  if (platform.requiresMedia && mediaCount === 0) {
-    warnings.push(
-      `${platform.label}: Belum ada file media (foto/video) terlampir.`
-    )
   }
   if (hashtagCount > platform.hashtagLimit) {
     warnings.push(

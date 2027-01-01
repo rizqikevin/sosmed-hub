@@ -2,7 +2,7 @@
 
 const { utcToLocalParts, nowUtcIso } = require('../lib/config');
 const { makeId } = require('../lib/db');
-const { getPlatform, validateForPlatform } = require('../lib/platforms');
+const { getPlatform, validateForPlatform, normalizePostFormat } = require('../lib/platforms');
 const { resolveEffectiveMode } = require('../lib/publishers');
 const { normalizeBaseUrl, getSigningSecret } = require('../lib/media');
 const { getWebhookVerifyToken, getWebhookAppSecret } = require('../lib/automations');
@@ -84,14 +84,18 @@ function formatChannel(db, channel, config, env = process.env) {
 function hydratePost(db, post, tzOffsetMinutes) {
   const media = db
     .prepare(
-      `SELECT m.id, m.original_name, m.mime_type, m.media_kind, m.size_bytes, m.width, m.height, m.duration_sec, m.alt_text
+      `SELECT m.id, m.original_name, m.mime_type, m.media_kind, m.size_bytes, m.width, m.height, m.duration_sec, m.alt_text, m.thumbnail_name
        FROM media_assets m
        JOIN post_media pm ON pm.media_id = m.id
        WHERE pm.post_id = ?
        ORDER BY pm.position ASC`
     )
     .all(post.id)
-    .map((m) => ({ ...m, url: `/api/media/${encodeURIComponent(m.id)}/file` }));
+    .map((m) => ({
+      ...m,
+      url: `/api/media/${encodeURIComponent(m.id)}/file`,
+      thumbnailUrl: m.media_kind === 'video' && m.thumbnail_name ? `/api/media/${encodeURIComponent(m.id)}/thumbnail` : null,
+    }));
 
   const targets = db
     .prepare(
@@ -117,11 +121,13 @@ function hydratePost(db, post, tzOffsetMinutes) {
         t.first_comment_override !== null && t.first_comment_override !== undefined
           ? t.first_comment_override
           : (post.first_comment || t.channel_default_first_comment || '');
+      const postFormat = normalizePostFormat(t.post_format);
       const validation = validateForPlatform(t.platform, {
         caption: effectiveCaption,
         title: effectiveTitle,
         firstComment: effectiveFirstComment,
         mediaCount: media.length,
+        postFormat,
       });
       return {
         id: t.id,
@@ -150,6 +156,7 @@ function hydratePost(db, post, tzOffsetMinutes) {
         lastError: t.last_error,
         externalPostId: t.external_post_id,
         publishMode: t.publish_mode,
+        postFormat,
         validation,
         metrics: {
           views: Number(t.m_views || 0),

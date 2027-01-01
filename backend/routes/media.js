@@ -6,7 +6,7 @@ const { sendJson, sendError, jsonParser } = require('../http');
 const { signedMedia } = require('../../lib/auth');
 const {
   saveMediaBuffer, deleteMediaAsset, resolveSafeMediaPath, getSigningSecret,
-  verifyPublicMediaSignature, parseByteRange,
+  verifyPublicMediaSignature, parseByteRange, ensureVideoThumbnail,
 } = require('../../lib/media');
 
 function serveMediaFile(req, res, fp, m, { cacheControl = 'private, no-store' } = {}) {
@@ -60,6 +60,7 @@ function mediaDetails(m) {
     durationSec: m.duration_sec,
     altText: m.alt_text,
     url: `/api/media/${encodeURIComponent(m.id)}/file`,
+    thumbnailUrl: m.media_kind === 'video' && m.thumbnail_name ? `/api/media/${encodeURIComponent(m.id)}/thumbnail` : null,
     createdAt: m.created_at,
   };
 }
@@ -102,6 +103,15 @@ module.exports = function register(router, { db, config, env }) {
     return serveMediaFile(req, res, fp, m);
   }
 
+  function serveThumbnail(req, res, m) {
+    if (m.media_kind !== 'video') return sendError(res, 404, 'Thumbnail hanya tersedia untuk media video.');
+    const thumbName = ensureVideoThumbnail(db, config, m);
+    if (!thumbName) return sendError(res, 404, 'Thumbnail video belum tersedia.');
+    const fp = resolveSafeMediaPath(config.mediaDir, thumbName);
+    if (!fp || !fs.existsSync(fp)) return sendError(res, 404, 'File thumbnail hilang di disk.');
+    return serveMediaFile(req, res, fp, { mime_type: 'image/jpeg' });
+  }
+
   router.get(signedMedia, (req, res) => {
     // Express already decoded each regex capture once.
     const { 0: mediaId, 1: exp, 2: sig, 3: filename } = req.params;
@@ -111,14 +121,26 @@ module.exports = function register(router, { db, config, env }) {
     const check = verifyPublicMediaSignature({ mediaId, exp, sig, filename, secret: getSigningSecret(env) });
     if (!check.ok) return sendError(res, 403, check.error);
     const m = db.prepare('SELECT * FROM media_assets WHERE id = ?').get(mediaId);
-    if (!m || m.stored_name !== filename) return sendError(res, 404, 'Media tidak ditemukan.');
-    return serveAsset(req, res, m);
+    if (!m) return sendError(res, 404, 'Media tidak ditemukan.');
+    if (m.stored_name === filename) {
+      return serveAsset(req, res, m);
+    }
+    if (m.media_kind === 'video' && m.thumbnail_name && m.thumbnail_name === filename) {
+      return serveThumbnail(req, res, m);
+    }
+    return sendError(res, 404, 'Media tidak ditemukan.');
   });
 
   router.get('/api/media/:id/file', (req, res) => {
     const m = db.prepare('SELECT * FROM media_assets WHERE id = ?').get(req.params.id);
     if (!m) return sendError(res, 404, 'Media tidak ditemukan.');
     return serveAsset(req, res, m);
+  });
+
+  router.get('/api/media/:id/thumbnail', (req, res) => {
+    const m = db.prepare('SELECT * FROM media_assets WHERE id = ?').get(req.params.id);
+    if (!m) return sendError(res, 404, 'Media tidak ditemukan.');
+    return serveThumbnail(req, res, m);
   });
 
   router.delete('/api/media/:id', (req, res) => {

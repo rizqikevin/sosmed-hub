@@ -40,6 +40,7 @@ Selalu jalankan dari root repo `/Users/mymac/Documents/project_kevin/sosmed-hub`
    - Jangan mengubah struktur `data/` atau menghapus data pengguna secara destruktif tanpa konfirmasi.
    - Folder `import/` di-mount `:ro` (read-only) di dalam Docker.
 6. **Git & Deployment:**
+   - **Wajib branching (dilarang edit `main` langsung):** Setiap perubahan kode, konfigurasi, maupun dokumentasi wajib dikerjakan di branch fitur/fix terpisah dari `main` (contoh: `feat/nama-fitur`, `fix/nama-bug`). Jangan pernah melakukan edit langsung, commit langsung, atau merge ke `main` sebelum direview pengguna.
    - Jangan pernah commit file `.env`, `data/`, atau `tests/screenshots/` jika tidak diminta.
    - Gunakan format commit yang jelas (contoh: `feat(ui,audit): ...`, `fix(backend): ...`).
    - Jika diminta deploy lokal, jalankan `docker compose up -d --build` setelah semua perubahan frontend ter-build dan terverifikasi.

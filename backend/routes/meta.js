@@ -75,6 +75,20 @@ module.exports = function registerMeta(router, { meta }) {
     return sendJson(res, 200, { ok: true });
   });
 
+  router.get(/^\/api\/meta\/health$/, async (req, res) => {
+    const searchParams =
+      res.locals.url?.searchParams ||
+      new URL(req.originalUrl, meta.origin).searchParams;
+    const verifyRemote =
+      searchParams.get('verify') === '1' ||
+      searchParams.get('verify') === 'true';
+    const report = await meta.inspectTokenHealth({
+      verifyRemote,
+      autoRefreshThreads: false,
+    });
+    return sendJson(res, 200, report);
+  });
+
   router.post(metaPaths, parseBody, (req, res) =>
     sendError(res, 400, 'Permintaan tidak tersedia.')
   );

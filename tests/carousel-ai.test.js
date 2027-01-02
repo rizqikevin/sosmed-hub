@@ -39,13 +39,13 @@ function png(width, height, shade) {
     chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function setup(t, edits = true) {
+async function setup(t, edits = true, configured = true) {
   const dataDir = mkdtempSync(join(tmpdir(), 'carousel-ai-'));
   const mock = { calls: [], source: true, fail: false };
   const app = createApp({
     dataDir, googleFetch: fakeGoogle(), livePublishEnabled: false,
-    env: { GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', AI_API_KEY: 'assistant-secret',
-      IMAGE_AI_BASE_URL: 'https://images.example/v1', IMAGE_AI_API_KEY: 'image-secret', IMAGE_AI_EDITS: String(edits) },
+    env: { GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', AI_API_KEY: configured ? 'assistant-secret' : '',
+      IMAGE_AI_BASE_URL: 'https://images.example/v1', IMAGE_AI_API_KEY: configured ? 'image-secret' : '', IMAGE_AI_EDITS: String(edits) },
     fetchImpl: async (url, options) => {
       mock.calls.push({ url, options });
       if (url.endsWith('/responses')) {
@@ -103,7 +103,7 @@ test('carousel requires sourced research, supports partial image failure and edi
   const imageBody = { style, visual: design.slides[0].visual, direction: 'Ilustrasi editorial kopi' };
   const first = await request('carousel/image', imageBody, 201);
   assert.equal(mock.calls.at(-1).options.headers.Authorization, 'Bearer image-secret');
-  assert.match(JSON.parse(mock.calls.at(-1).options.body).prompt, /No text/);
+  assert.match(JSON.parse(mock.calls.at(-1).options.body).prompt, /Do not add text/);
   mock.fail = true;
   await request('carousel/image', { ...imageBody, anchorMediaId: first.id }, 502);
   assert.ok(db.prepare('SELECT id FROM media_assets WHERE id=?').get(first.id));
@@ -156,7 +156,74 @@ test('generation-only providers reject edits and references before any outbound 
   await request('carousel/image', { ...image, editMediaId: 'med_test', edit: 'Ubah warna' }, 422);
   await request('carousel/image', { ...image, style: { ...style, references: ['med_test'] } }, 422);
   await request('carousel/image', { ...image, style: { ...style, text: '#191b23' } }, 422);
+  await request('carousel/image', { ...image, productMediaId: 'med_test', edit: 'Ubah latar' }, 422);
   assert.equal(mock.calls.length, 0);
   await request('carousel/image', image, 201);
   assert.match(mock.calls[0].url, /\/images\/generations$/);
+});
+
+test('refs upload through auth, manual original drafts need no provider, and Modern Tech copies are independent', async t => {
+  const { mock, request, ig, db } = await setup(t, true, false);
+  const assets = await request('carousel', undefined, 200);
+  assert.equal(assets.imageConfigured, false);
+  assert.equal(assets.edits, false);
+  const photo = png(96, 64, 90);
+  await request('carousel/reference', photo, 401, { cookie: '' });
+  await request('carousel/reference', photo, 403, { origin: 'https://example.com' });
+  await request('carousel/reference', Buffer.from('PNG palsu'), 415);
+  await request('carousel/reference', Buffer.alloc(12 * 1024 * 1024 + 1), 413);
+  const reference = await request('carousel/reference', photo, 201);
+  assert.ok((await request('media', undefined, 200)).media.find(item => item.id === reference.id));
+  const tech = { ...style, background: '#191d25', text: '#f2f6ff', accent: '#3978ff', layout: 'product' };
+  const existing = (await request('carousel/styles', { name: 'Profil sebelumnya', confirmed: true, style }, 201)).profile;
+  const copy = (await request('carousel/styles', { name: 'Modern Tech kustom', confirmed: true, style: tech }, 201)).profile;
+  assert.equal(copy.version, 1);
+  assert.notEqual(copy.id, existing.id);
+  assert.deepEqual(copy.settings, tech);
+  assert.deepEqual((await request('carousel', undefined, 200)).styles.find(item => item.id === existing.id), existing);
+  const { media: second } = await request('media/upload', png(1080, 1350, 90), 201);
+  const { media: first } = await request('media/upload', png(1080, 1350, 120), 201);
+  const draft = {
+    id: randomUUID(), channelId: ig, manual: true, styleId: copy.id, direction: 'Foto produk tajam',
+    title: 'Laptop untuk bekerja', caption: 'Detail produk.',
+    slides: [first, second].map((media, i) => ({ headline: 'Detail ' + i, body: 'Lihat bentuk produk.',
+      mediaId: media.id, artworkId: reference.id, productMediaId: reference.id, imageMode: 'original',
+      fit: i ? 'cover' : 'contain' })),
+  };
+  await request('carousel/draft', draft, 400);
+  await request('carousel/draft', { ...draft, manual: false, confirmed: true }, 400);
+  const { postId } = await request('carousel/draft', { ...draft, confirmed: true }, 201);
+  const snapshot = JSON.parse(db.prepare('SELECT snapshot FROM carousel_drafts WHERE post_id=?').get(postId).snapshot);
+  assert.deepEqual(snapshot.sources, []);
+  assert.deepEqual(snapshot.slides.map(item => item.mediaId), [first.id, second.id]);
+  assert.equal(snapshot.slides[0].productMediaId, reference.id);
+  assert.equal(snapshot.profile.id, copy.id);
+  assert.equal(snapshot.rendererVersion, 2);
+  assert.deepEqual(db.prepare('SELECT status, scheduled_at FROM post_targets WHERE post_id=?').get(postId).status, 'draft');
+  assert.equal(db.prepare('SELECT scheduled_at FROM post_targets WHERE post_id=?').get(postId).scheduled_at, null);
+  assert.equal(mock.calls.length, 0);
+});
+
+test('product edit sends the reference to edits and preserves original and previous media if the provider fails', async t => {
+  const { mock, request, db } = await setup(t);
+  const file = png(96, 64, 163);
+  const original = await request('carousel/reference', file, 201);
+  const requestBody = { style, visual: 'Laptop dari depan', direction: 'Foto tajam',
+    productMediaId: original.id, edit: 'Ganti latar studio' };
+  await request('carousel/image', { ...requestBody, edit: '' }, 400);
+  await request('carousel/image', { ...requestBody, productMediaId: 'media_hilang' }, 422);
+  assert.equal(mock.calls.length, 0);
+  const generated = await request('carousel/image', requestBody, 201);
+  const { url, options } = mock.calls[0];
+  assert.match(url, /\/images\/edits$/);
+  assert.deepEqual(Buffer.from(await options.body.get('image[]').arrayBuffer()), file);
+  assert.match(options.body.get('prompt'), /authoritative product photo.*same product model/);
+  assert.match(options.body.get('prompt'), /Ganti latar studio/);
+  mock.fail = true;
+  await request('carousel/image', { ...requestBody, editMediaId: generated.id }, 502);
+  assert.equal(mock.calls[1].options.body.getAll('image[]').length, 2);
+  assert.match(mock.calls[1].options.body.get('prompt'), /Image 2 is the authoritative product photo/);
+  for (const id of [original.id, generated.id]) {
+    assert.ok(db.prepare('SELECT id FROM media_assets WHERE id=?').get(id));
+  }
 });

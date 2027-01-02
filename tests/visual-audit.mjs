@@ -337,6 +337,8 @@ async function main() {
 
   const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'sosmedhub-audit-data-'));
   const tmpChrome = fs.mkdtempSync(path.join(os.tmpdir(), 'sosmedhub-audit-chrome-'));
+  let productEdits = 0;
+  let productFixture;
   const app = createApp({
     dataDir: tmpData,
     port: 0,
@@ -351,23 +353,33 @@ async function main() {
       AI_BASE_URL: 'https://api.openai.com/v1',
       IMAGE_AI_API_KEY: 'audit-image-key',
       IMAGE_AI_BASE_URL: 'https://audit-images.example/v1',
+      IMAGE_AI_EDITS: 'true',
     },
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, options) => {
       if (url.endsWith('/responses')) {
         return Response.json({ output: [
           { type: 'web_search_call', status: 'completed',
             action: { sources: [{ title: 'Sumber audit', url: 'https://example.org/kopi' }] } },
           { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({
-            reply: 'Cara merawat aroma kopi.',
+            reply: 'Riset untuk menyusun pengenalan produk laptop.',
             carousel: {
-              title: 'Panduan kopi', caption: 'Simpan biji kopi dalam wadah rapat.',
+              title: 'Pengenalan laptop', caption: 'Kenali bentuk dan detail laptop.',
               slides: [
-                { headline: 'Pilih biji yang tepat', body: 'Periksa tanggal sangrai.', visual: 'Biji kopi' },
-                { headline: 'Simpan dengan rapat', body: 'Jauhkan dari udara lembap.', visual: 'Stoples kopi' },
+                { headline: 'Desain ringkas', body: 'Lihat proporsi layar dan bodinya.', visual: 'Laptop dari depan' },
+                { headline: 'Detail dari dekat', body: 'Periksa bentuk sasis dan tepi layar.', visual: 'Laptop di studio netral' },
               ],
             },
           }) }] },
         ] });
+      }
+      if (url === 'https://audit-images.example/v1/images/edits') {
+        const input = options.body.get('image[]');
+        if (!input || !Buffer.from(await input.arrayBuffer()).equals(productFixture) ||
+            !options.body.get('prompt').includes('authoritative product photo')) {
+          throw new Error('Referensi produk audit tidak diteruskan sebagai input edit.');
+        }
+        productEdits++;
+        return Response.json({ data: [{ b64_json: productFixture.toString('base64') }] });
       }
       if (url === 'https://audit-images.example/v1/images/generations') {
         return Response.json({ data: [{ b64_json: makeSolidPng(320, 320, [49, 76, 97]).toString('base64') }] });
@@ -687,13 +699,73 @@ async function main() {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(count, '2');
       count.dispatchEvent(new Event('input', { bubbles: true }));
       const brief = root.querySelector('textarea');
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(brief, 'Panduan kopi');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(brief, 'Detail produk laptop');
       brief.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await waitFor(enabled('Riset dan susun naskah'));
     await clickByText(cdp, carousel + ' button', 'Riset dan susun naskah');
-    await waitFor(enabled('Buat ilustrasi yang belum ada'));
-    await clickByText(cdp, carousel + ' button', 'Buat ilustrasi yang belum ada');
+    const productSelector = carousel + ' fieldset';
+    await waitFor(`document.querySelectorAll('${productSelector}').length === 2`);
+    await cdp.eval(`(() => {
+      const select = document.querySelector('${carousel} select:has(option[value="preset-modern-tech"])');
+      select.value = 'preset-modern-tech';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await clickByText(cdp, carousel + ' button', 'Salin ke profil kustom');
+    await waitFor(`[...document.querySelectorAll('${carousel} option')].some(option => option.textContent.includes('Modern Tech kustom'))`);
+
+    // Synthetic laptop fixture used solely for exercising the upload and crop UI.
+    const encodedPhoto = await cdp.eval(`(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 960; canvas.height = 600;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#dce0e7'; ctx.fillRect(0, 0, 960, 600);
+      ctx.fillStyle = '#313640'; ctx.beginPath(); ctx.roundRect(247, 118, 466, 306, 16); ctx.fill();
+      ctx.fillStyle = '#7d9ec0'; ctx.fillRect(267, 139, 426, 260);
+      ctx.fillStyle = '#afb8c3'; ctx.beginPath(); ctx.moveTo(245, 422); ctx.lineTo(715, 422);
+      ctx.lineTo(783, 464); ctx.lineTo(177, 464); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#606a77'; ctx.fillRect(177, 463, 606, 9);
+      return canvas.toDataURL('image/png').split(',')[1];
+    })()`);
+    productFixture = Buffer.from(encodedPhoto, 'base64');
+    await cdp.eval(`(() => {
+      const upload = document.querySelector('${productSelector} input[type="file"]');
+      const file = new File([Uint8Array.from(atob(${JSON.stringify(encodedPhoto)}), char => char.charCodeAt(0))],
+        'laptop-audit.png', { type: 'image/png' });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      upload.files = transfer.files;
+      upload.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(enabled('Pakai foto asli'));
+    await clickByText(cdp, productSelector + ' button', 'Pakai foto asli');
+    await clickByText(cdp, productSelector + ' button', 'Lepas referensi');
+    await waitFor(`document.querySelector('${carousel} article img[alt^="Bingkai gambar"]') !== null`);
+    if (productEdits) throw new Error('Pemakaian foto asli memanggil provider.');
+    await cdp.eval(`(() => {
+      const cover = [...document.querySelectorAll('${carousel} article select')].find(select => select.querySelector('option[value="cover"]'));
+      cover.value = 'cover';
+      cover.dispatchEvent(new Event('change', { bubbles: true }));
+      const select = document.querySelectorAll('${productSelector} select')[1];
+      select.value = [...select.options].find(option => option.textContent === 'laptop-audit.png').value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(`document.querySelectorAll('${productSelector} img').length === 1`);
+    await cdp.eval(`(() => {
+      const input = document.querySelector('${productSelector} textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Pertahankan sasis, ubah latar studio.');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(enabled('Buat gambar dari referensi'));
+    await clickByText(cdp, productSelector + ' button', 'Buat gambar dari referensi');
+    await waitFor(`document.querySelectorAll('${carousel} article img[alt^="Bingkai gambar"]').length === 2`);
+    if (productEdits !== 1) throw new Error('Mock edit foto harus dipanggil tepat satu kali.');
+    await clickRequired(cdp, carousel + ' button[aria-label="Geser slide 2 ke atas"]');
+    await cdp.eval(`document.querySelector('${productSelector} img').scrollIntoView({block: 'center'})`);
+    await capture('carousel-reference-editor-desktop', '23-carousel-reference-editor-desktop.png');
+    await setViewport(390, 844, true);
+    await capture('carousel-reference-editor-mobile', '24-carousel-reference-editor-mobile.png');
+    await setViewport(1440, 900, false);
     await waitFor(enabled('Render pratinjau'));
     await clickByText(cdp, carousel + ' button', 'Render pratinjau');
     await waitFor(`document.querySelectorAll('${carousel} figure img').length === 2`);
@@ -707,6 +779,10 @@ async function main() {
     await capture('carousel-mobile', '22-carousel-mobile.png');
     await setViewport(1440, 900, false);
 
+    const previewHashes = await cdp.eval(`Promise.all([...document.querySelectorAll('${carousel} figure img')].map(async img => {
+      const bytes = await (await fetch(img.src)).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    }))`, true);
     await clickRequired(cdp, carousel + ' input[type="checkbox"]');
     await waitFor(enabled('Simpan draft carousel'));
     await clickByText(cdp, carousel + ' button', 'Simpan draft carousel');
@@ -715,6 +791,14 @@ async function main() {
       .find(post => post.sourceRef.startsWith('carousel-ai:'));
     if (carouselPost?.targets[0]?.postFormat !== 'carousel' || carouselPost.targets[0].status !== 'draft' ||
         carouselPost.media.length !== 2) throw new Error('Draft carousel hasil audit tidak valid.');
+
+    const savedHashes = await cdp.eval(`Promise.all(${JSON.stringify(carouselPost.media.map(item => item.url))}.map(async url => {
+      const bytes = await (await fetch(url)).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    }))`, true);
+    if (JSON.stringify(previewHashes) !== JSON.stringify(savedHashes)) {
+      throw new Error('PNG draft berbeda dari PNG pratinjau atau urutan slide berubah.');
+    }
 
     // 13. Mobile 390x844 — Templates & Links
     await clickNav('Template & Link');

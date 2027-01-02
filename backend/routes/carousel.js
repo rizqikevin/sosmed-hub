@@ -1,12 +1,13 @@
 'use strict';
 
+const express = require('express');
 const { randomUUID } = require('node:crypto');
 const { sendJson, sendError, jsonParser } = require('../http');
 const { ask, day, validText } = require('./assistant');
-const { generateImage, ImageError, readImage } = require('../carousel-image');
+const { generateImage, ImageError, maxImageBytes, readImage } = require('../carousel-image');
 const { makeId } = require('../../lib/db');
 const { getPlatform, validateForPlatform } = require('../../lib/platforms');
-const { saveMediaBuffer } = require('../../lib/media');
+const { saveMediaBuffer, sniffMediaType } = require('../../lib/media');
 const { insertPost } = require('../../lib/post-create');
 
 const platforms = new Set(['instagram', 'threads']);
@@ -18,7 +19,7 @@ const luminance = hex => hex.slice(1).match(/../g).map(value => parseInt(value, 
 
 function styleSettings(style) {
   if (!style || ![style.background, style.text, style.accent].every(color) ||
-      !['geist', 'serif'].includes(style.font) || !['top', 'split'].includes(style.layout) ||
+      !['geist', 'serif'].includes(style.font) || !['top', 'split', 'product'].includes(style.layout) ||
       !['1:1', '4:5'].includes(style.ratio) || !Array.isArray(style.references) ||
       style.references.length > 2 || !style.references.every(validId) ||
       new Set(style.references).size !== style.references.length) {
@@ -32,11 +33,12 @@ function styleSettings(style) {
   return { background, text, accent, font, layout, ratio, references };
 }
 
-function scriptSlide(slide) {
-  if (!validText(slide?.headline, 55) || !validText(slide.body, 150) || !validText(slide.visual, 500)) {
+function scriptSlide(slide, requireVisual = true) {
+  const visual = slide?.visual ?? '';
+  if (!validText(slide?.headline, 55) || !validText(slide.body, 150) || ((requireVisual || visual !== '') && !validText(visual, 500))) {
     throw new ImageError(422, 'Isi setiap judul (maks. 55), naskah (maks. 150), dan arahan gambar (maks. 500).');
   }
-  return { headline: slide.headline.trim(), body: slide.body.trim(), visual: slide.visual.trim() };
+  return { headline: slide.headline.trim(), body: slide.body.trim(), visual: visual.trim() };
 }
 
 module.exports = function registerCarousel(router, { db, config, fetchImpl = fetch }) {
@@ -95,7 +97,7 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
     const styles = db.prepare('SELECT * FROM carousel_styles ORDER BY name, version DESC').all();
     return sendJson(res, 200, {
       styles: styles.map(publicStyle),
-      edits: Boolean(imageAi.apiKey && imageAi.edits),
+      edits: Boolean(imageAi.apiKey && imageAi.model && imageAi.edits),
       imageConfigured: Boolean(imageAi.apiKey && imageAi.model),
       limits: Object.fromEntries([...platforms].map(id => [id, getPlatform(id).maxCarouselItems])),
     });
@@ -117,7 +119,7 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
           validateForPlatform(ch.platform, { title: script.title, caption: script.caption, mediaCount: count, postFormat: 'carousel' }).errors.length) {
         throw Error();
       }
-      slides = script.slides.map(scriptSlide);
+      slides = script.slides.map(slide => scriptSlide(slide));
     } catch {
       return sendError(res, 502, 'Asisten gagal menghasilkan naskah lengkap dengan sumber. Periksa akses pencarian atau coba ulang brief.');
     }
@@ -150,25 +152,45 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
     return sendJson(res, 201, { profile: publicStyle(styleRow.get(id)) });
   }));
 
+  const parseReference = express.raw({
+    type: () => true, inflate: false, limit: Math.min(config.maxUploadBytes, maxImageBytes),
+  });
+  router.post('/api/carousel/reference', parseReference, handle((req, res) => {
+    const buffer = req.body;
+    const type = Buffer.isBuffer(buffer) && sniffMediaType(buffer);
+    if (!type || !['png', 'jpg', 'webp'].includes(type.ext)) {
+      return sendError(res, 415, 'Unggah foto PNG, JPG, atau WebP yang valid.');
+    }
+    const { asset } = saveMediaBuffer(db, config, {
+      buffer, originalName: 'Referensi produk.' + type.ext, tags: ['carousel-ai', 'referensi-produk'],
+    });
+    return sendJson(res, 201, { id: asset.id, url: '/api/media/' + encodeURIComponent(asset.id) + '/file' });
+  }));
+
   router.post('/api/carousel/image', json, handle(async (req, res) => {
     const body = req.body || {};
-    const { visual, direction, editMediaId, anchorMediaId, edit } = body;
+    const { visual, direction, editMediaId, anchorMediaId, productMediaId, edit } = body;
     if (!validText(visual, 500) || !validText(direction, 500) ||
-        (editMediaId && (!validId(editMediaId) || !validText(edit, 500))) ||
+        ((editMediaId || productMediaId) && !validText(edit, 500)) ||
+        (editMediaId && !validId(editMediaId)) || (productMediaId && !validId(productMediaId)) ||
         (anchorMediaId && !validId(anchorMediaId))) {
       return sendError(res, 400, 'Isi arahan visual dan instruksi edit yang valid.');
     }
     const { settings } = approvedStyle(body);
-    const ids = [...new Set([editMediaId, ...settings.references, anchorMediaId].filter(Boolean))];
+    const ids = [...new Set([editMediaId, productMediaId, ...settings.references,
+      productMediaId ? undefined : anchorMediaId].filter(Boolean))];
     if (ids.length && !imageAi.edits) return sendError(res, 422, 'Edit atau referensi memerlukan IMAGE_AI_EDITS pada provider yang mendukung.');
     const inputs = await Promise.all(ids.map(id => readImage(db, config, id)));
     const prompt = [
-      'Create one illustration for a cohesive social media carousel. No text, typography, lettering, logos or watermarks.',
+      'Create one image for a cohesive social media carousel. Do not add text, typography, lettering, logos or watermarks.',
+      productMediaId && `Image ${ids.indexOf(productMediaId) + 1} is the authoritative product photo. Keep the same product model, silhouette, proportions, color, material finish, ports, keyboard and existing markings where visible. Do not invent features or accessories. Change only the requested surroundings, framing or lighting, and keep the whole product visible.`,
+      settings.layout === 'product' && 'Use sharp editorial product photography on a clean neutral set. Keep clear negative space. No glow, decorative graphics or heavy gradients.',
       'Keep the main subject in the central area to accommodate cropping.',
       `Palette background ${settings.background}, foreground ${settings.text}, accent ${settings.accent}.`,
       `Shared art direction: ${direction.trim()}. Slide illustration: ${visual.trim()}.`,
-      inputs.length && 'Follow the references for palette, lighting and composition style.',
-      editMediaId && `Edit the first input while preserving its visual identity. Requested edit: ${edit.trim()}.`,
+      inputs.length && 'Treat additional images as style references only. They do not replace the product.',
+      editMediaId && 'Use the first input as the image to edit. Preserve its subject and distinctive physical features.',
+      (editMediaId || productMediaId) && `Requested edit: ${edit.trim()}.`,
     ].filter(Boolean).join(' ');
     const { buffer, ext } = await generateImage(imageAi, fetchImpl, { prompt, ratio: settings.ratio, inputs });
     if (buffer.length > config.maxUploadBytes) return sendError(res, 502, 'Gambar provider melebihi batas penyimpanan media.');
@@ -178,8 +200,9 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
 
   router.post('/api/carousel/draft', json, handle(async (req, res) => {
     const body = req.body || {};
-    const { id, channelId, researchId, title, caption, slides, direction, confirmed } = body;
-    if (confirmed !== true || !validId(id) || !validId(researchId) || !Array.isArray(slides) ||
+    const { id, channelId, researchId, manual, title, caption, slides, direction, confirmed } = body;
+    const authoredManually = manual === true && researchId === undefined;
+    if (confirmed !== true || !validId(id) || (!authoredManually && !validId(researchId)) || !Array.isArray(slides) ||
         !validText(title, 180) || !validText(caption, 10000) || !validText(direction, 500)) {
       return sendError(res, 400, 'Tinjau semua slide dan konfirmasi penyimpanan draft.');
     }
@@ -190,8 +213,8 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
     if (existing) return respondExisting(existing);
     const { ch } = selectedChannel(channelId, slides.length);
     const { profile, settings } = approvedStyle(body);
-    const research = researchRow.get(researchId, Date.now());
-    if (!research) return sendError(res, 422, 'Riset kedaluwarsa. Jalankan riset ulang sebelum menyimpan.');
+    const research = authoredManually ? null : researchRow.get(researchId, Date.now());
+    if (!authoredManually && !research) return sendError(res, 422, 'Riset kedaluwarsa. Jalankan riset ulang sebelum menyimpan.');
     const validation = validateForPlatform(ch.platform, { title, caption, mediaCount: slides.length,
       firstComment: ch.default_first_comment, postFormat: 'carousel' });
     if (validation.errors.length) return sendError(res, 422, validation.errors.join(' '));
@@ -199,7 +222,14 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
     const items = [];
     for (const slide of slides) {
       if (!validId(slide?.mediaId) || !validId(slide.artworkId)) throw new ImageError(422, 'Lengkapi pratinjau dan ilustrasi setiap slide.');
-      const script = scriptSlide(slide);
+      const script = scriptSlide(slide, false);
+      const { productMediaId, imageMode, fit } = slide;
+      if ((productMediaId !== undefined && !validId(productMediaId)) ||
+          (imageMode !== undefined && !['original', 'ai'].includes(imageMode)) ||
+          (fit !== undefined && !['contain', 'cover'].includes(fit)) ||
+          (imageMode === 'original' && productMediaId !== slide.artworkId)) {
+        throw new ImageError(422, 'Asal atau bingkai gambar slide tidak valid.');
+      }
       const { asset, buffer } = await readImage(db, config, slide.mediaId);
       const expectedHeight = settings.ratio === '4:5' ? 1350 : 1080;
       if (asset.mime_type !== 'image/png' || buffer.length < 24 ||
@@ -207,7 +237,7 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
           buffer.readUInt32BE(20) !== expectedHeight) {
         throw new ImageError(422, 'Pratinjau harus berupa PNG 1080 piksel dengan rasio profil gaya.');
       }
-      items.push({ ...script, mediaId: slide.mediaId, artworkId: slide.artworkId });
+      items.push({ ...script, mediaId: slide.mediaId, artworkId: slide.artworkId, productMediaId, imageMode, fit });
     }
     const mediaIds = items.map(item => item.mediaId);
     if (new Set(mediaIds).size !== items.length) throw new ImageError(422, 'Setiap slide harus memiliki gambar hasil render yang berbeda.');
@@ -232,7 +262,8 @@ module.exports = function registerCarousel(router, { db, config, fetchImpl = fet
       });
       db.prepare('INSERT INTO carousel_drafts VALUES (?,?,?)').run(id, postId, JSON.stringify({
         style: settings, profile: profile && { id: profile.id, name: profile.name, version: profile.version },
-        rendererVersion: 1, direction, slides: items, sources: JSON.parse(research.sources),
+        rendererVersion: settings.layout === 'product' || items.some(item => item.fit) ? 2 : 1,
+        direction, slides: items, sources: research ? JSON.parse(research.sources) : [],
       }));
       db.exec('COMMIT');
     } catch (error) {

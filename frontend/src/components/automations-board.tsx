@@ -59,6 +59,25 @@ const MATCH_LABELS: Record<AutomationMatchMode, string> = {
   starts_with: "Diawali",
 }
 
+const PLATFORM_LABELS: Record<AutomationPlatform, string> = {
+  all: "IG, FB & Threads",
+  ig_fb: "IG & FB",
+  instagram: "Instagram",
+  facebook: "Facebook Page",
+  threads: "Threads",
+}
+
+function platformAllowsChannel(
+  rulePlatform: AutomationPlatform,
+  channelPlatform: string
+) {
+  if (rulePlatform === "all") return true
+  if (rulePlatform === "ig_fb") {
+    return channelPlatform === "instagram" || channelPlatform === "facebook"
+  }
+  return rulePlatform === channelPlatform
+}
+
 function ruleToForm(rule: AutomationRule): AutomationRuleForm {
   return {
     id: rule.id,
@@ -149,9 +168,9 @@ export function AutomationsBoard({
 
   const ruleChannelOptions = useMemo(
     () =>
-      form.platform === "all"
-        ? eligibleChannels
-        : eligibleChannels.filter((c) => c.platform === form.platform),
+      eligibleChannels.filter((c) =>
+        platformAllowsChannel(form.platform, c.platform)
+      ),
     [eligibleChannels, form.platform]
   )
 
@@ -568,11 +587,10 @@ export function AutomationsBoard({
                       setForm((f) => {
                         const chOk =
                           !f.channelId ||
-                          nextPlatform === "all" ||
                           eligibleChannels.some(
                             (c) =>
                               c.id === f.channelId &&
-                              c.platform === nextPlatform
+                              platformAllowsChannel(nextPlatform, c.platform)
                           )
                         return {
                           ...f,
@@ -589,6 +607,9 @@ export function AutomationsBoard({
                     }}
                   >
                     <option value="all">Semua (IG, FB &amp; Threads)</option>
+                    <option value="ig_fb">
+                      Instagram &amp; Facebook (komentar + DM)
+                    </option>
                     <option value="instagram">Instagram</option>
                     <option value="facebook">Facebook Page</option>
                     <option value="threads">
@@ -837,7 +858,9 @@ export function AutomationsBoard({
                     {rule.name}
                   </CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {rule.platform.toUpperCase()} ·{" "}
+                    {PLATFORM_LABELS[rule.platform] ??
+                      rule.platform.toUpperCase()}{" "}
+                    ·{" "}
                     {MATCH_LABELS[rule.matchMode]} · Cooldown{" "}
                     {rule.cooldownMinutes}m · Hit {rule.hitCount}
                   </p>

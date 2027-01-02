@@ -684,11 +684,94 @@ test('sendThreadsReply enforces 500 char limit, two-step publish, and secret red
     message: 'Halo',
     token: 'TH_SECRET_XYZ',
     fetchImpl: async () =>
-      new Response(JSON.stringify({ error: { message: 'bad token TH_SECRET_XYZ' } }), { status: 400 }),
+      new Response(JSON.stringify({ error: { message: 'bad token TH_SECRET_XYZ', code: 190 } }), {
+        status: 400,
+      }),
   });
   assert.equal(errRes.ok, false);
   assert.ok(!errRes.error.includes('TH_SECRET_XYZ'));
-  assert.match(errRes.error, /\[REDACTED\]/);
+  assert.match(errRes.error, /^\[create\].*\[REDACTED\].*HTTP 400, code 190/);
+
+  // Retry transient "resource does not exist" (code 24 / subcode 4279009) during publish
+  const sleeps = [];
+  let publishTries = 0;
+  const retryOk = await sendThreadsReply({
+    accountId: 'th-user-1',
+    commentId: 'reply-2',
+    message: 'Halo lagi',
+    token: 'TH_SECRET_RETRY',
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/threads')) {
+        return new Response(JSON.stringify({ id: 'th-c-99' }), { status: 200 });
+      }
+      if (u.endsWith('/threads_publish')) {
+        publishTries += 1;
+        if (publishTries === 1) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: 'The requested resource does not exist',
+                code: 24,
+                error_subcode: 4279009,
+              },
+            }),
+            { status: 400 }
+          );
+        }
+        return new Response(JSON.stringify({ id: 'th-pub-99' }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    },
+  });
+  assert.deepEqual(retryOk, { ok: true, id: 'th-pub-99' });
+  assert.equal(publishTries, 2);
+  assert.deepEqual(sleeps, [2000, 3000]);
+
+  // Final publish failure includes step, code, subcode, user message, and container status
+  const failPub = await sendThreadsReply({
+    accountId: 'th-user-1',
+    commentId: 'reply-3',
+    message: 'Test gagal',
+    token: 'TH_SECRET_FAIL',
+    sleepImpl: async () => {},
+    maxPublishAttempts: 2,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/threads')) {
+        return new Response(JSON.stringify({ id: 'th-c-100' }), { status: 200 });
+      }
+      if (u.endsWith('/threads_publish')) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: 'The requested resource does not exist',
+              code: 24,
+              error_subcode: 4279009,
+              error_user_msg: 'Media not ready for TH_SECRET_FAIL',
+            },
+          }),
+          { status: 400 }
+        );
+      }
+      if (u.includes('th-c-100?fields=status,error_message')) {
+        return new Response(
+          JSON.stringify({ status: 'ERROR', error_message: 'FAILED_PROCESSING' }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    },
+  });
+  assert.equal(failPub.ok, false);
+  assert.ok(!failPub.error.includes('TH_SECRET_FAIL'));
+  assert.match(
+    failPub.error,
+    /^\[publish\].*code 24, subcode 4279009.*container=ERROR \(FAILED_PROCESSING\)/
+  );
 });
 
 test('ensureAutomationTables migrates legacy auto_reply_rules CHECK constraint to allow threads', () => {
@@ -723,13 +806,58 @@ test('ensureAutomationTables migrates legacy auto_reply_rules CHECK constraint t
     db.prepare(
       "INSERT INTO auto_reply_rules (id, name, platform, dm_enabled, created_at, updated_at) VALUES ('r-th', 'Threads Rule', 'threads', 0, '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z')"
     ).run();
+    db.prepare(
+      "INSERT INTO auto_reply_rules (id, name, platform, dm_enabled, created_at, updated_at) VALUES ('r-igfb', 'IG FB Rule', 'ig_fb', 1, '2027-01-02T00:00:00Z', '2027-01-02T00:00:00Z')"
+    ).run();
     const rows = db.prepare('SELECT id, platform FROM auto_reply_rules ORDER BY id ASC').all();
     assert.deepEqual(rows.map((r) => ({ id: r.id, platform: r.platform })), [
+      { id: 'r-igfb', platform: 'ig_fb' },
       { id: 'r-old', platform: 'instagram' },
       { id: 'r-th', platform: 'threads' },
     ]);
   } finally {
     db.close();
+  }
+
+  // Also migrate schema that already includes 'threads' but lacks 'ig_fb'
+  const dbThreadsOnly = new DatabaseSync(':memory:');
+  try {
+    dbThreadsOnly.exec(`
+      CREATE TABLE auto_reply_rules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'all' CHECK (platform IN ('all', 'instagram', 'facebook', 'threads')),
+        channel_id TEXT NOT NULL DEFAULT '',
+        target_media_id TEXT NOT NULL DEFAULT '',
+        keywords_json TEXT NOT NULL DEFAULT '[]',
+        match_mode TEXT NOT NULL DEFAULT 'word' CHECK (match_mode IN ('word', 'contains', 'exact', 'starts_with')),
+        top_level_only INTEGER NOT NULL DEFAULT 1 CHECK (top_level_only IN (0, 1)),
+        reply_comment_enabled INTEGER NOT NULL DEFAULT 1 CHECK (reply_comment_enabled IN (0, 1)),
+        reply_comment_text TEXT NOT NULL DEFAULT '',
+        dm_enabled INTEGER NOT NULL DEFAULT 1 CHECK (dm_enabled IN (0, 1)),
+        dm_text TEXT NOT NULL DEFAULT '',
+        dm_link_url TEXT NOT NULL DEFAULT '',
+        cooldown_minutes INTEGER NOT NULL DEFAULT 60 CHECK (cooldown_minutes >= 0 AND cooldown_minutes <= 10080),
+        priority INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        hit_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO auto_reply_rules (id, name, platform, created_at, updated_at)
+      VALUES ('r-th-prev', 'Existing Threads', 'threads', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z');
+    `);
+    ensureAutomationTables(dbThreadsOnly);
+    dbThreadsOnly.prepare(
+      "INSERT INTO auto_reply_rules (id, name, platform, dm_enabled, created_at, updated_at) VALUES ('r-igfb-new', 'IG & FB', 'ig_fb', 1, '2027-01-02T00:00:00Z', '2027-01-02T00:00:00Z')"
+    ).run();
+    const rows = dbThreadsOnly.prepare('SELECT id, platform FROM auto_reply_rules ORDER BY id ASC').all();
+    assert.deepEqual(rows.map((r) => ({ id: r.id, platform: r.platform })), [
+      { id: 'r-igfb-new', platform: 'ig_fb' },
+      { id: 'r-th-prev', platform: 'threads' },
+    ]);
+  } finally {
+    dbThreadsOnly.close();
   }
 });
 
@@ -963,4 +1091,55 @@ test('Threads webhook verifies THREADS_APP_SECRET, guards self-loops, rejects DM
   assert.equal(sim.status, 'matched');
   assert.equal(sim.log.commentReplyStatus, 'simulated');
   assert.equal(sim.log.dmStatus, 'skipped');
+});
+
+test('ig_fb rule matches Instagram and Facebook with comment reply + DM while ignoring Threads', async (t) => {
+  const { api } = await setupApp(t);
+  const createRule = await api('/api/automations/rules', {
+    method: 'POST',
+    body: {
+      name: 'IG & FB Promo',
+      platform: 'ig_fb',
+      keywords: 'promo, diskon',
+      replyCommentEnabled: true,
+      replyCommentText: 'Cek DM ya {name}!',
+      dmEnabled: true,
+      dmText: 'Halo {name}, detail promo: {link}',
+      dmLinkUrl: 'https://example.com/promo',
+    },
+  });
+  assert.equal(createRule.status, 201);
+  const created = await createRule.json();
+  assert.equal(created.rule.platform, 'ig_fb');
+
+  for (const platform of ['instagram', 'facebook']) {
+    const res = await api('/api/automations/simulate', {
+      method: 'POST',
+      body: {
+        platform,
+        commenterName: 'budi',
+        commentText: 'mau promo dong',
+        isNestedReply: false,
+      },
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.status, 'matched');
+    assert.equal(data.log.commentReplyStatus, 'simulated');
+    assert.equal(data.log.dmStatus, 'simulated');
+  }
+
+  const thRes = await api('/api/automations/simulate', {
+    method: 'POST',
+    body: {
+      platform: 'threads',
+      commenterName: 'ani',
+      commentText: 'mau promo dong',
+      isNestedReply: false,
+    },
+  });
+  assert.equal(thRes.status, 200);
+  const thData = await thRes.json();
+  assert.notEqual(thData.status, 'matched');
+  assert.equal(thData.rule, undefined);
 });

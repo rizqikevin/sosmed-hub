@@ -325,7 +325,12 @@ export type Channel = {
   }>
 }
 
-export type AutomationPlatform = "all" | "instagram" | "facebook" | "threads"
+export type AutomationPlatform =
+  | "all"
+  | "ig_fb"
+  | "instagram"
+  | "facebook"
+  | "threads"
 export type AutomationMatchMode = "word" | "contains" | "exact" | "starts_with"
 
 export type AutomationRule = {

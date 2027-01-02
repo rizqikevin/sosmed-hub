@@ -5,6 +5,7 @@ import {
   CalendarDays,
   FileText,
   Image,
+  Images,
   Layers3,
   MessageSquare,
   Plus,
@@ -42,6 +43,7 @@ export const navItems = [
   { view: "analytics", label: "Aktivitas & Metrik", icon: Activity },
   { view: "automations", label: "Auto-Reply & DM", icon: Bot },
   { view: "assistant", label: "Asisten AI", icon: MessageSquare },
+  { view: "carousel", label: "Carousel AI", icon: Images },
 ] as const
 
 const PUBLISH_MODE_LABELS: Record<string, string> = {

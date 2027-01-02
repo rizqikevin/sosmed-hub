@@ -148,3 +148,17 @@ Setelah mengubah `frontend/`, wajib build ulang ke `public/react/` dan menjalank
 1. Isi `META_APP_ID`/`META_APP_SECRET` (dan `META_CONFIG_ID` bila memakai Facebook Login for Business), `THREADS_APP_ID`/`THREADS_APP_SECRET`, `META_VAULT_KEY`, `PUBLIC_BASE_URL`, `PUBLIC_MEDIA_SECRET`, lalu set `LIVE_PUBLISH_ENABLED=true`.
 2. Di **Akun & Integrasi**, hubungkan akun Meta. Callback Facebook & Instagram: `https://sosmedhub.rizqikevin.my.id/auth/meta/facebook/callback` (izin `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`). Callback Threads: `https://sosmedhub.rizqikevin.my.id/auth/meta/threads/callback` (izin `threads_basic`, `threads_content_publish`).
 3. Aktifkan channel live per akun tujuan, periksa nama & mode sebelum menjadwalkan, dan simpan `META_VAULT_KEY` terpisah dari backup database. Cabut akses di Meta untuk membatalkan izin aplikasi di sisi penyedia; jika token kedaluwarsa, hubungkan ulang akun yang sama dan periksa status sebelum mengulang pengiriman yang tidak pasti.
+
+### Carousel AI
+
+Buka **Carousel AI**, pilih channel aktif Instagram (2–10 slide) atau Threads (2–20 slide), lalu masukkan brief. Asisten melakukan riset dengan konfigurasi AI di atas dan menampilkan sumber. Periksa sumber serta edit judul, isi, arahan visual, dan urutan slide sebelum merender pratinjau.
+
+Di server, isi `IMAGE_AI_BASE_URL`, `IMAGE_AI_API_KEY`, dan `IMAGE_AI_MODEL` seperti contoh di [.env.example](.env.example). Provider harus menerima `POST /images/generations` bergaya OpenAI, mendukung ukuran `1024x1024` dan `1024x1536`, serta mengembalikan `data[0].b64_json` berisi PNG, JPEG, atau WebP (maksimal 12 MB). Gunakan HTTPS atau HTTP untuk loopback. Base URL harus menyertakan prefix API, misalnya `https://api.openai.com/v1`. Atur `IMAGE_AI_TIMEOUT_MS` bila diperlukan.
+
+Aktifkan `IMAGE_AI_EDITS=true` jika model/provider menerima `POST /images/edits` dengan multipart `image[]`. Pengaturan ini memungkinkan edit ilustrasi, referensi gambar pustaka, dan penggunaan ilustrasi lain sebagai acuan konsistensi visual. Provider gambar menerima arahan visual, palet, dan gambar referensi yang dipilih. Gunakan referensi yang boleh dikirim ke provider. Provider hanya-generasi tetap mendukung pembuatan ulang tiap slide dengan arahan visual dan palet yang sama.
+
+Pratinjau memakai teks yang dirender di browser ke PNG 1080×1080 atau 1080×1350. Aplikasi menyimpan PNG yang sama ke Pustaka Media sesuai urutan pratinjau. Kegagalan gambar pada satu slide dapat dicoba ulang. Ilustrasi yang sudah dibuat tetap tersedia di pustaka. Proyek yang sedang disusun bertahan saat berpindah halaman dalam aplikasi dan perlu disimpan sebelum memuat ulang browser.
+
+Centang persetujuan setelah memeriksa pratinjau. Simpan profil gaya bila ingin memilihnya kembali. Profil menyimpan palet, tipografi, layout, rasio, dan ID referensi gambar. Penyimpanan ulang membuat versi baru, sementara snapshot awal draft menyimpan salinan pengaturan dan versi profil yang digunakan. Profil dan snapshot ada di SQLite dan belum ikut ekspor JSON workspace. Pertahankan gambar referensi di pustaka agar profil dapat dipakai kembali.
+
+Tombol **Simpan draft carousel** hanya membuat draft. Gunakan **Antrean & Draft** untuk mengatur jadwal atau menerbitkan melalui alur konfirmasi dan pengaman publikasi aplikasi.

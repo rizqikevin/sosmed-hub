@@ -803,13 +803,15 @@ function ComposerDialog({
           >
             Simpan Draft
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => saveComposer("next_slot")}
-            disabled={composerBusy}
-          >
-            Masuk Antrean
-          </Button>
+          {!composer.isAiCarousel && (
+            <Button
+              variant="outline"
+              onClick={() => saveComposer("next_slot")}
+              disabled={composerBusy}
+            >
+              Masuk Antrean
+            </Button>
+          )}
           <Button
             onClick={() => saveComposer("schedule")}
             disabled={composerBusy}

@@ -347,6 +347,32 @@ async function main() {
       GOOGLE_CLIENT_ID: 'audit-client-id',
       GOOGLE_CLIENT_SECRET: 'audit-client-secret',
       LIVE_PUBLISH_ENABLED: 'false',
+      AI_API_KEY: 'audit-text-key',
+      AI_BASE_URL: 'https://api.openai.com/v1',
+      IMAGE_AI_API_KEY: 'audit-image-key',
+      IMAGE_AI_BASE_URL: 'https://audit-images.example/v1',
+    },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/responses')) {
+        return Response.json({ output: [
+          { type: 'web_search_call', status: 'completed',
+            action: { sources: [{ title: 'Sumber audit', url: 'https://example.org/kopi' }] } },
+          { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({
+            reply: 'Cara merawat aroma kopi.',
+            carousel: {
+              title: 'Panduan kopi', caption: 'Simpan biji kopi dalam wadah rapat.',
+              slides: [
+                { headline: 'Pilih biji yang tepat', body: 'Periksa tanggal sangrai.', visual: 'Biji kopi' },
+                { headline: 'Simpan dengan rapat', body: 'Jauhkan dari udara lembap.', visual: 'Stoples kopi' },
+              ],
+            },
+          }) }] },
+        ] });
+      }
+      if (url === 'https://audit-images.example/v1/images/generations') {
+        return Response.json({ data: [{ b64_json: makeSolidPng(320, 320, [49, 76, 97]).toString('base64') }] });
+      }
+      throw new Error('Request eksternal tak terduga pada audit');
     },
   });
 
@@ -641,6 +667,55 @@ async function main() {
     await sleep(500);
     await capture('assistant-desktop', '13-assistant-desktop.png');
 
+    await clickNav('Carousel AI');
+    const waitFor = async (expression) => {
+      for (let i = 0; i < 80; i++) {
+        if (await cdp.eval(expression)) return;
+        await sleep(150);
+      }
+      throw new Error('Carousel audit timeout: ' + expression);
+    };
+    const carousel = 'section[aria-label="Studio Carousel AI"]';
+    const enabled = text => `[...document.querySelectorAll('${carousel} button')].some(button => button.textContent.trim() === ${JSON.stringify(text)} && !button.disabled)`;
+    await waitFor(`document.querySelector('${carousel} select')?.options.length > 1`);
+    await cdp.eval(`(() => {
+      const root = document.querySelector('${carousel}');
+      const select = root.querySelector('select');
+      select.selectedIndex = 1;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const count = root.querySelector('input[type="number"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(count, '2');
+      count.dispatchEvent(new Event('input', { bubbles: true }));
+      const brief = root.querySelector('textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(brief, 'Panduan kopi');
+      brief.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(enabled('Riset dan susun naskah'));
+    await clickByText(cdp, carousel + ' button', 'Riset dan susun naskah');
+    await waitFor(enabled('Buat ilustrasi yang belum ada'));
+    await clickByText(cdp, carousel + ' button', 'Buat ilustrasi yang belum ada');
+    await waitFor(enabled('Render pratinjau'));
+    await clickByText(cdp, carousel + ' button', 'Render pratinjau');
+    await waitFor(`document.querySelectorAll('${carousel} figure img').length === 2`);
+    await cdp.eval(`document.querySelector('${carousel} figure').scrollIntoView()`);
+    await capture('carousel-desktop', '19-carousel-desktop.png');
+    await setTheme('dark');
+    await capture('carousel-desktop-dark', '20-carousel-desktop-dark.png');
+    await setViewport(390, 844, true);
+    await capture('carousel-mobile-dark', '21-carousel-mobile-dark.png');
+    await setTheme('light');
+    await capture('carousel-mobile', '22-carousel-mobile.png');
+    await setViewport(1440, 900, false);
+
+    await clickRequired(cdp, carousel + ' input[type="checkbox"]');
+    await waitFor(enabled('Simpan draft carousel'));
+    await clickByText(cdp, carousel + ' button', 'Simpan draft carousel');
+    await waitFor(enabled('Buka Antrean & Draft'));
+    const carouselPost = (await apiFetch(baseUrl, sessionCookie, allowedOrigin, '/api/posts')).posts
+      .find(post => post.sourceRef.startsWith('carousel-ai:'));
+    if (carouselPost?.targets[0]?.postFormat !== 'carousel' || carouselPost.targets[0].status !== 'draft' ||
+        carouselPost.media.length !== 2) throw new Error('Draft carousel hasil audit tidak valid.');
+
     // 13. Mobile 390x844 — Templates & Links
     await clickNav('Template & Link');
     await sleep(400);
@@ -697,7 +772,7 @@ async function main() {
     }
     await app.stop();
     fs.rmSync(tmpData, { recursive: true, force: true });
-    fs.rmSync(tmpChrome, { recursive: true, force: true });
+    fs.rmSync(tmpChrome, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 

@@ -151,6 +151,8 @@ export type Bootstrap = {
     webhookSecretConfigured?: boolean
     metaWebhookVerifyTokenConfigured?: boolean
     metaWebhookAppSecretConfigured?: boolean
+    threadsWebhookVerifyTokenConfigured?: boolean
+    threadsWebhookAppSecretConfigured?: boolean
   }
   nowLocal?: DateParts
 }
@@ -323,7 +325,7 @@ export type Channel = {
   }>
 }
 
-export type AutomationPlatform = "all" | "instagram" | "facebook"
+export type AutomationPlatform = "all" | "instagram" | "facebook" | "threads"
 export type AutomationMatchMode = "word" | "contains" | "exact" | "starts_with"
 
 export type AutomationRule = {
@@ -372,7 +374,7 @@ export type AutomationLog = {
   ruleId: string | null
   ruleName: string
   channelId: string | null
-  platform: "instagram" | "facebook" | string
+  platform: "instagram" | "facebook" | "threads" | string
   commentId: string
   mediaId: string
   commenterId: string
@@ -397,8 +399,12 @@ export type AutomationStatus = {
   verifyTokenConfigured: boolean
   appSecretConfigured: boolean
   webhookUrl: string
+  threadsVerifyTokenConfigured?: boolean
+  threadsAppSecretConfigured?: boolean
+  threadsWebhookUrl?: string
   metaGraphVersion: string
   liveChannelsCount: number
+  threadsLiveChannelsCount?: number
   stats: {
     rulesTotal: number
     rulesActive: number

@@ -10,7 +10,10 @@ const {
   verifyMetaSignature,
   getWebhookVerifyToken,
   getWebhookAppSecret,
+  getThreadsWebhookVerifyToken,
+  getThreadsWebhookAppSecret,
   parseMetaWebhookEvents,
+  parseThreadsWebhookEvents,
   processCommentEvent,
   getAutomationStatus,
   validateRuleInput,
@@ -25,6 +28,7 @@ module.exports = function registerAutomations(router, { db, config, env, meta, f
   router.get('/api/meta/webhook', (req, res) => {
     const check = verifyWebhookChallenge(res.locals.url.searchParams, getWebhookVerifyToken(env));
     if (!check.ok) {
+      console.warn(`[Meta Webhook] GET verify rejected (${check.status}): ${check.error}`);
       return sendError(res, check.status, check.error);
     }
     res.set({
@@ -45,6 +49,7 @@ module.exports = function registerAutomations(router, { db, config, env, meta, f
       getWebhookAppSecret(env, meta)
     );
     if (!sigCheck.ok) {
+      console.warn(`[Meta Webhook] POST signature rejected (${sigCheck.status}): ${sigCheck.error}`);
       return sendError(res, sigCheck.status, sigCheck.error);
     }
 
@@ -52,10 +57,15 @@ module.exports = function registerAutomations(router, { db, config, env, meta, f
     try {
       payload = JSON.parse(rawBody.toString('utf8'));
     } catch {
+      console.warn('[Meta Webhook] POST rejected (400): payload JSON tidak valid');
       return sendError(res, 400, 'Payload JSON webhook Meta tidak valid.');
     }
 
     const events = parseMetaWebhookEvents(payload);
+    if (events.length === 0) {
+      const obj = String(payload?.object || 'unknown').slice(0, 40);
+      console.info(`[Meta Webhook] POST ignored (object=${obj}, received=0)`);
+    }
     const results = [];
     for (const event of events) {
       try {
@@ -67,8 +77,93 @@ module.exports = function registerAutomations(router, { db, config, env, meta, f
           event,
           source: 'webhook',
         });
+        if (outcome.status !== 'matched') {
+          console.info(
+            `[Meta Webhook] skipped ${event.eventKey}: ${outcome.status} (${outcome.reason || '-'})`
+          );
+        }
         results.push({ eventKey: event.eventKey, status: outcome.status });
-      } catch {
+      } catch (err) {
+        console.error(
+          `[Meta Webhook] error ${event.eventKey}: ${String(err?.message || err).slice(0, 200)}`
+        );
+        results.push({ eventKey: event.eventKey, status: 'error' });
+      }
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      received: events.length,
+      results,
+    });
+  });
+
+  // Threads Webhook Verification (public route, verified via THREADS_WEBHOOK_VERIFY_TOKEN or META_WEBHOOK_VERIFY_TOKEN)
+  router.get('/api/threads/webhook', (req, res) => {
+    const check = verifyWebhookChallenge(res.locals.url.searchParams, getThreadsWebhookVerifyToken(env));
+    if (!check.ok) {
+      console.warn(`[Threads Webhook] GET verify rejected (${check.status}): ${check.error}`);
+      return sendError(res, check.status, check.error);
+    }
+    res.set({
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
+    return res.status(200).send(check.challenge);
+  });
+
+  // Threads Webhook Receiver (public route, verified via X-Hub-Signature-256 with Threads App Secret)
+  router.post('/api/threads/webhook', rawWebhookBody, async (req, res) => {
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '', 'utf8');
+    const sigCheck = verifyMetaSignature(
+      rawBody,
+      req.headers['x-hub-signature-256'],
+      getThreadsWebhookAppSecret(env, meta)
+    );
+    if (!sigCheck.ok) {
+      const msg =
+        sigCheck.status === 503
+          ? 'App Secret Threads untuk verifikasi webhook belum dikonfigurasi.'
+          : sigCheck.error.replace(/Meta/g, 'Threads');
+      console.warn(`[Threads Webhook] POST signature rejected (${sigCheck.status}): ${msg}`);
+      return sendError(res, sigCheck.status, msg);
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      console.warn('[Threads Webhook] POST rejected (400): payload JSON tidak valid');
+      return sendError(res, 400, 'Payload JSON webhook Threads tidak valid.');
+    }
+
+    const events = parseThreadsWebhookEvents(payload);
+    if (events.length === 0) {
+      const topic = String(payload?.topic || 'unknown').slice(0, 40);
+      console.info(`[Threads Webhook] POST ignored (topic=${topic}, received=0)`);
+    }
+    const results = [];
+    for (const event of events) {
+      try {
+        const outcome = await processCommentEvent({
+          db,
+          config,
+          env,
+          fetchImpl: fetchImpl || globalThis.fetch,
+          event,
+          source: 'webhook',
+        });
+        if (outcome.status !== 'matched') {
+          console.info(
+            `[Threads Webhook] skipped ${event.eventKey}: ${outcome.status} (${outcome.reason || '-'})`
+          );
+        }
+        results.push({ eventKey: event.eventKey, status: outcome.status });
+      } catch (err) {
+        console.error(
+          `[Threads Webhook] error ${event.eventKey}: ${String(err?.message || err).slice(0, 200)}`
+        );
         results.push({ eventKey: event.eventKey, status: 'error' });
       }
     }
@@ -186,7 +281,7 @@ module.exports = function registerAutomations(router, { db, config, env, meta, f
 
     const where = [];
     const params = [];
-    if (platform === 'instagram' || platform === 'facebook') {
+    if (platform === 'instagram' || platform === 'facebook' || platform === 'threads') {
       where.push('platform = ?');
       params.push(platform);
     }
@@ -204,14 +299,15 @@ module.exports = function registerAutomations(router, { db, config, env, meta, f
   router.post('/api/automations/simulate', jsonBody, async (req, res) => {
     const body = req.body ?? {};
     const platform = String(body.platform || 'instagram').toLowerCase();
-    if (!['instagram', 'facebook'].includes(platform)) {
-      return sendError(res, 400, 'Platform simulasi wajib instagram atau facebook.');
+    if (!['instagram', 'facebook', 'threads'].includes(platform)) {
+      return sendError(res, 400, 'Platform simulasi wajib instagram, facebook, atau threads.');
     }
     const text = String(body.commentText || '').trim();
     if (!text) return sendError(res, 400, 'Teks komentar uji wajib diisi.');
     const rawName = String(body.commenterName || 'budi').trim().slice(0, 80);
-    const username = platform === 'instagram' ? rawName.replace(/^@+/, '') : '';
-    const displayName = platform === 'instagram' && username ? `@${username}` : rawName;
+    const isHandlePlatform = platform === 'instagram' || platform === 'threads';
+    const username = isHandlePlatform ? rawName.replace(/^@+/, '') : '';
+    const displayName = isHandlePlatform && username ? `@${username}` : rawName;
 
     const outcome = await processCommentEvent({
       db,

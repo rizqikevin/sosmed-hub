@@ -183,7 +183,7 @@ export async function deleteAutomationRule(
 }
 
 export async function simulateAutomation(payload: {
-  platform: "instagram" | "facebook"
+  platform: "instagram" | "facebook" | "threads"
   channelId: string
   mediaId: string
   commenterName: string

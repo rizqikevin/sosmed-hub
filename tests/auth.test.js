@@ -70,6 +70,25 @@ test('Only GET/POST /api/meta/webhook bypass Google session auth',async t=>{
   assert.notEqual(postBody.error,'Silakan login.');
   assert.match(postBody.error,/App Secret Meta|X-Hub-Signature-256/);
 });
+test('Only GET/POST /api/threads/webhook bypass Google session auth',async t=>{
+  const base=await setup(t);
+  for(const [method,p] of [['PUT','/api/threads/webhook'],['DELETE','/api/threads/webhook']]){
+    const r=await fetch(base+p,{method});
+    assert.equal(r.status,401,method+' '+p);
+    const body=await r.json();
+    assert.equal(body.error,'Silakan login.');
+  }
+  const verifyRes=await fetch(base+'/api/threads/webhook?hub.mode=subscribe&hub.verify_token=x&hub.challenge=123');
+  assert.equal(verifyRes.status,503);
+  const verifyBody=await verifyRes.json();
+  assert.match(verifyBody.error,/META_WEBHOOK_VERIFY_TOKEN|verify/i);
+
+  const postRes=await fetch(base+'/api/threads/webhook',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+  assert.ok([401,503].includes(postRes.status));
+  const postBody=await postRes.json();
+  assert.notEqual(postBody.error,'Silakan login.');
+  assert.match(postBody.error,/App Secret Threads|X-Hub-Signature-256/);
+});
 test('Only GET/HEAD /r/:slug bypass Google session auth',async t=>{
   const base=await setup(t);
   for(const [method,p] of [

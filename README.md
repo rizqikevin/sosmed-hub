@@ -162,3 +162,9 @@ Pratinjau memakai teks yang dirender di browser ke PNG 1080×1080 atau 1080×135
 Centang persetujuan setelah memeriksa pratinjau. Simpan profil gaya bila ingin memilihnya kembali. Profil menyimpan palet, tipografi, layout, rasio, dan ID referensi gambar. Penyimpanan ulang membuat versi baru, sementara snapshot awal draft menyimpan salinan pengaturan dan versi profil yang digunakan. Profil dan snapshot ada di SQLite dan belum ikut ekspor JSON workspace. Pertahankan gambar referensi di pustaka agar profil dapat dipakai kembali.
 
 Tombol **Simpan draft carousel** hanya membuat draft. Gunakan **Antrean & Draft** untuk mengatur jadwal atau menerbitkan melalui alur konfirmasi dan pengaman publikasi aplikasi.
+
+Untuk carousel foto produk, pilih **Riset dan susun naskah** atau **Tulis naskah manual**. Di tiap slide, unggah PNG, JPG, atau WebP hingga 12 MB, atau pilih foto dari Pustaka Media. **Pakai foto asli** menampilkan foto utuh atau memotong bagian tengah sesuai bingkai. Canvas menambahkan teks pada pratinjau dan menyimpan PNG yang sama. Alur naskah manual dan foto asli dapat digunakan tanpa provider AI. Melepas referensi hanya memutus pilihan di slide. Foto dan gambar aktif tetap tersedia.
+
+**Buat gambar dari referensi** mengirim foto beserta arahan edit slide ke provider saat dukungan edit aktif. Misalnya, minta perubahan latar dan pencahayaan dengan bentuk, port, dan warna laptop tetap sama. Tinjau hasilnya karena provider dapat mengubah detail. Jika itu terjadi, gunakan kembali foto asli atau **Gambar sebelumnya**.
+
+Pilih **Modern Tech** untuk palet graphite, putih dingin, aksen biru elektrik, Geist, dan grid foto produk. Gunakan headline singkat untuk menjaga ruang baca. **Salin ke profil kustom** membuat profil baru dengan nama pilihan Anda. Preset bawaan dan profil lain tetap tersedia.

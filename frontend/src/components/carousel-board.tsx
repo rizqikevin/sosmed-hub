@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowDown, ArrowUp, Images, Loader2 } from "lucide-react"
+import { CarouselProductReference } from "@/components/carousel-product-reference"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -7,13 +8,21 @@ import { Textarea } from "@/components/ui/textarea"
 import { getJson } from "@/lib/api"
 import { safeSourceUrl } from "@/lib/assistant"
 import {
+  carouselPhotoAspect,
   carouselPost,
   initialStyle,
+  modernTechDirection,
+  modernTechId,
+  modernTechStyle,
+  productImageMaxBytes,
+  productImageTypes,
   renderCarouselSlide,
   uploadCarouselPreview,
+  uploadCarouselReference,
   type Artwork,
   type CarouselResearch,
   type CarouselStyle,
+  type ProductReference,
   type SlideScript,
   type StyleProfile,
 } from "@/lib/carousel"
@@ -21,6 +30,7 @@ import type { Channel, MediaAsset } from "@/lib/types"
 
 type Slide = SlideScript & {
   id: string
+  reference?: ProductReference
   artwork?: Artwork
   previousArtwork?: Artwork
   error?: string
@@ -60,6 +70,10 @@ export function CarouselBoard({
   const [brief, setBrief] = useState("")
   const [count, setCount] = useState(5)
   const [research, setResearch] = useState<CarouselResearch>()
+  const [manual, setManual] = useState(false)
+  const [uploadedReferences, setUploadedReferences] = useState<
+    ProductReference[]
+  >([])
   const [title, setTitle] = useState("")
   const [caption, setCaption] = useState("")
   const [slides, setSlides] = useState<Slide[]>([])
@@ -108,13 +122,37 @@ export function CarouselBoard({
   const channel = eligible.find((item) => item.id === channelId)
   const limit = channel && options?.limits[channel.platform]
   const locked = Boolean(busy || postId)
-  const styleLocked = locked || slides.some((slide) => slide.artwork)
+  const styleLocked =
+    locked ||
+    slides.some((slide) => slide.artwork && slide.artwork.mode !== "original")
+  const hasScript = Boolean(research) || manual
+  const missingGenerations = slides.filter(
+    (slide) => !slide.artwork && !slide.reference && slide.visual.trim()
+  )
+  const canStart = Boolean(
+    channel && limit && Number.isInteger(count) && count >= 2 && count <= limit
+  )
   const complete = slides.length > 0 && slides.every((slide) => slide.artwork)
   const targetValid = Boolean(channel && limit && slides.length <= limit)
-  const references = media.filter((asset) =>
-    ["image/png", "image/jpeg", "image/webp"].includes(asset.mimeType)
+  const references = media.filter(
+    (asset) =>
+      productImageTypes.includes(asset.mimeType) &&
+      asset.sizeBytes <= productImageMaxBytes
   )
-  const stylePayload = profileId ? { styleId: profileId } : { style }
+  const productReferences = Array.from(
+    new Map(
+      [
+        ...references.map((asset) => ({
+          id: asset.id,
+          name: asset.originalName,
+          url: asset.url,
+        })),
+        ...uploadedReferences,
+      ].map((item) => [item.id, item])
+    ).values()
+  )
+  const stylePayload =
+    profileId && profileId !== modernTechId ? { styleId: profileId } : { style }
 
   function invalidatePreviews() {
     setPreviews([])
@@ -137,10 +175,16 @@ export function CarouselBoard({
 
   function pickProfile(id: string) {
     const profile = options?.styles.find((item) => item.id === id)
-    setStyle(profile?.settings ?? initialStyle)
+    const preset = id === modernTechId
+    setStyle(preset ? modernTechStyle : (profile?.settings ?? initialStyle))
+    setDirection(
+      preset || profile?.settings.layout === "product"
+        ? modernTechDirection
+        : initialDirection
+    )
     setProfileId(id)
-    setProfileParent(id)
-    setProfileName(profile?.name ?? "")
+    setProfileParent(profile?.id ?? "")
+    setProfileName(preset ? "Modern Tech kustom" : (profile?.name ?? ""))
     invalidatePreviews()
   }
 
@@ -157,7 +201,7 @@ export function CarouselBoard({
   }
 
   function runResearch() {
-    if (!channel || !limit || count < 2 || count > limit) return
+    if (!canStart) return
     void perform(
       "Asisten sedang mencari sumber dan menulis naskah…",
       async () => {
@@ -177,6 +221,51 @@ export function CarouselBoard({
     )
   }
 
+  function startManual() {
+    if (!canStart) return
+    setManual(true)
+    setSlides(
+      Array.from({ length: count }, () => ({
+        id: crypto.randomUUID(),
+        headline: "",
+        body: "",
+        visual: "",
+      }))
+    )
+    setError("")
+  }
+
+  function uploadReference(slide: Slide, file: File) {
+    void perform("Mengunggah foto produk…", async () => {
+      try {
+        const reference = await uploadCarouselReference(file)
+        setUploadedReferences((current) => [
+          ...current.filter((item) => item.id !== reference.id),
+          reference,
+        ])
+        updateSlide(slide.id, { reference, error: "" }, false)
+      } catch (reason) {
+        updateSlide(slide.id, { error: message(reason) }, false)
+      }
+    })
+  }
+
+  function applyOriginalPhoto(slide: Slide, reference: ProductReference) {
+    if (slide.artwork?.mode === "original" && slide.artwork.id === reference.id)
+      return
+    updateSlide(slide.id, {
+      artwork: {
+        id: reference.id,
+        url: reference.url,
+        mode: "original",
+        fit: "contain",
+        productMediaId: reference.id,
+      },
+      previousArtwork: slide.artwork,
+      error: "",
+    })
+  }
+
   function moveSlide(index: number, step: number) {
     const next = [...slides]
     const target = index + step
@@ -187,33 +276,46 @@ export function CarouselBoard({
     invalidatePreviews()
   }
 
-  function createArtwork(selected: Slide[], editing = false) {
+  function createArtwork(
+    selected: Slide[],
+    mode: "generate" | "edit" | "product" = "generate"
+  ) {
+    if (mode !== "generate" && !options?.edits) return
     void perform(
-      editing ? "Mengedit ilustrasi…" : "Membuat ilustrasi…",
+      mode === "generate" ? "Membuat ilustrasi…" : "Memproses foto dengan AI…",
       async () => {
         let anchor = slides.find(
           (slide) =>
-            slide.artwork && !selected.some((item) => item.id === slide.id)
+            slide.artwork?.mode === "ai" &&
+            !slide.artwork.productMediaId &&
+            !selected.some((item) => item.id === slide.id)
         )?.artwork
         for (const slide of selected) {
           updateSlide(slide.id, { error: "" }, false)
           try {
-            const artwork = await carouselPost<Artwork>("image", {
+            const productMediaId =
+              mode === "product"
+                ? slide.reference?.id
+                : mode === "edit" &&
+                    slide.artwork?.productMediaId === slide.reference?.id
+                  ? slide.reference?.id
+                  : undefined
+            if (mode === "product" && !productMediaId)
+              throw new Error("Pilih foto produk untuk slide ini.")
+            const image = await carouselPost<Artwork>("image", {
               ...stylePayload,
-              visual: slide.visual,
+              visual: slide.visual.trim() || "Foto produk untuk carousel",
               direction,
-              ...(editing && {
-                editMediaId: slide.artwork?.id,
-                edit: slide.edit,
-              }),
-              ...(options?.edits && anchor && { anchorMediaId: anchor.id }),
+              ...(mode !== "generate" && { edit: slide.edit }),
+              ...(mode === "edit" && { editMediaId: slide.artwork?.id }),
+              ...(productMediaId && { productMediaId }),
+              ...(mode === "generate" &&
+                options?.edits &&
+                anchor && { anchorMediaId: anchor.id }),
             })
-            anchor ??= artwork
-            updateSlide(slide.id, {
-              artwork,
-              previousArtwork: slide.artwork,
-              edit: "",
-            })
+            const artwork: Artwork = { ...image, mode: "ai", productMediaId }
+            if (!productMediaId) anchor ??= artwork
+            updateSlide(slide.id, { artwork, previousArtwork: slide.artwork })
           } catch (reason) {
             updateSlide(slide.id, { error: message(reason) }, false)
           }
@@ -251,15 +353,15 @@ export function CarouselBoard({
     })
   }
 
-  function saveStyle() {
+  function saveStyle(copyPreset = false) {
     void perform("Menyimpan profil gaya…", async () => {
       const { profile } = await carouselPost<{ profile: StyleProfile }>(
         "styles",
         {
           name: profileName,
           style,
-          previousId: profileParent || undefined,
-          confirmed: reviewed,
+          previousId: copyPreset ? undefined : profileParent || undefined,
+          confirmed: reviewed || copyPreset,
         }
       )
       setOptions(
@@ -275,7 +377,7 @@ export function CarouselBoard({
   function saveDraft() {
     if (
       !targetValid ||
-      !research ||
+      !hasScript ||
       !reviewed ||
       previews.length !== slides.length
     )
@@ -291,12 +393,15 @@ export function CarouselBoard({
           visual: slide.visual,
           mediaId,
           artworkId: slide.artwork?.id,
+          productMediaId: slide.artwork?.productMediaId,
+          imageMode: slide.artwork?.mode,
+          fit: slide.artwork?.fit,
         })
       }
       const saved = await carouselPost<{ postId: string }>("draft", {
         ...stylePayload,
         id: saveKey.current,
-        researchId: research.id,
+        ...(research ? { researchId: research.id } : { manual: true }),
         channelId,
         title,
         caption,
@@ -312,6 +417,7 @@ export function CarouselBoard({
   function startNew() {
     setPostId("")
     setResearch(undefined)
+    setManual(false)
     setSlides([])
     setTitle("")
     setCaption("")
@@ -364,8 +470,8 @@ export function CarouselBoard({
                 type="number"
                 min={2}
                 max={limit ?? 20}
-                value={research ? slides.length : count}
-                disabled={locked || Boolean(research)}
+                value={hasScript ? slides.length : count}
+                disabled={locked || hasScript}
                 onChange={(event) => setCount(Number(event.target.value))}
               />
             </label>
@@ -380,23 +486,29 @@ export function CarouselBoard({
             <Textarea
               maxLength={3000}
               value={brief}
-              disabled={locked || Boolean(research)}
+              disabled={locked || hasScript}
               placeholder="Contoh: panduan menyimpan kopi untuk pemula, dengan fakta yang bisa diperiksa."
               onChange={(event) => setBrief(event.target.value)}
             />
           </label>
-          {!research && (
-            <Button
-              className="justify-self-start"
-              onClick={runResearch}
-              disabled={
-                locked || !brief.trim() || !limit || count < 2 || count > limit
-              }
-            >
-              Riset dan susun naskah
-            </Button>
+          {!hasScript && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={runResearch}
+                disabled={locked || !brief.trim() || !canStart}
+              >
+                Riset dan susun naskah
+              </Button>
+              <Button
+                variant="outline"
+                onClick={startManual}
+                disabled={locked || !canStart}
+              >
+                Tulis naskah manual
+              </Button>
+            </div>
           )}
-          {research && !postId && (
+          {hasScript && !postId && (
             <Button
               className="justify-self-start"
               variant="outline"
@@ -441,7 +553,7 @@ export function CarouselBoard({
         </CardContent>
       </Card>
 
-      {research && (
+      {hasScript && (
         <>
           <Card>
             <CardHeader>
@@ -454,7 +566,7 @@ export function CarouselBoard({
                 </p>
               )}
               <label className="grid gap-1 text-sm">
-                Profil tersimpan
+                Preset atau profil gaya
                 <select
                   className={selectClass}
                   disabled={styleLocked}
@@ -462,6 +574,7 @@ export function CarouselBoard({
                   onChange={(event) => pickProfile(event.target.value)}
                 >
                   <option value="">Gaya khusus</option>
+                  <option value={modernTechId}>Modern Tech</option>
                   {options?.styles.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name} · v{item.version}
@@ -469,6 +582,26 @@ export function CarouselBoard({
                   ))}
                 </select>
               </label>
+              {profileId === modernTechId && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="grid min-w-0 flex-1 gap-1 text-sm">
+                    Nama salinan Modern Tech
+                    <Input
+                      value={profileName}
+                      maxLength={80}
+                      disabled={locked}
+                      onChange={(event) => setProfileName(event.target.value)}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    disabled={locked || !profileName.trim()}
+                    onClick={() => saveStyle(true)}
+                  >
+                    Salin ke profil kustom
+                  </Button>
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
@@ -521,6 +654,7 @@ export function CarouselBoard({
                   >
                     <option value="split">Teks di atas</option>
                     <option value="top">Gambar di atas</option>
+                    <option value="product">Grid produk</option>
                   </select>
                 </label>
                 <label className="grid gap-1 text-sm">
@@ -605,20 +739,24 @@ export function CarouselBoard({
               <CardTitle>Slide dan urutan</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <Button
-                className="justify-self-start"
-                onClick={() =>
-                  createArtwork(slides.filter((slide) => !slide.artwork))
-                }
-                disabled={
-                  locked ||
-                  complete ||
-                  !options?.imageConfigured ||
-                  !direction.trim()
-                }
-              >
-                Buat ilustrasi yang belum ada
-              </Button>
+              <p className="text-sm text-muted-foreground" role="status">
+                {options?.edits
+                  ? "Provider mendukung pembuatan gambar dan edit dengan foto referensi."
+                  : options?.imageConfigured
+                    ? "Provider hanya mendukung pembuatan gambar tanpa referensi. Foto asli tetap bisa dipakai."
+                    : "Provider gambar belum dikonfigurasi. Unggah atau pilih foto pustaka untuk dipakai langsung."}
+              </p>
+              {options?.imageConfigured && (
+                <Button
+                  className="justify-self-start"
+                  onClick={() => createArtwork(missingGenerations)}
+                  disabled={
+                    locked || !missingGenerations.length || !direction.trim()
+                  }
+                >
+                  Buat ilustrasi yang belum ada
+                </Button>
+              )}
               {slides.map((slide, index) => (
                 <article
                   key={slide.id}
@@ -626,13 +764,29 @@ export function CarouselBoard({
                 >
                   <div className="grid content-start gap-2">
                     {slide.artwork ? (
-                      <img
-                        className="aspect-square w-full rounded-md object-cover"
-                        src={slide.artwork.url}
-                        alt={`Ilustrasi untuk slide ${index + 1}`}
-                      />
+                      <div className="grid gap-1">
+                        <img
+                          className="w-full rounded-md border"
+                          style={{
+                            aspectRatio: carouselPhotoAspect(style),
+                            objectFit:
+                              slide.artwork.fit ??
+                              (style.layout === "product"
+                                ? "contain"
+                                : "cover"),
+                            backgroundColor: style.background,
+                          }}
+                          src={slide.artwork.url}
+                          alt={`Bingkai gambar untuk slide ${index + 1}`}
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {slide.artwork.mode === "original"
+                            ? "Foto asli"
+                            : "Gambar AI"}
+                        </span>
+                      </div>
                     ) : (
-                      <div className="grid aspect-square place-items-center rounded-md bg-muted text-muted-foreground">
+                      <div className="grid aspect-[2/1] place-items-center rounded-md bg-muted text-muted-foreground sm:aspect-square">
                         <Images aria-hidden />
                       </div>
                     )}
@@ -694,9 +848,57 @@ export function CarouselBoard({
                         }
                       />
                     </label>
-                    {slide.artwork && options?.edits && (
+                    <CarouselProductReference
+                      reference={slide.reference}
+                      references={productReferences}
+                      busy={locked}
+                      editAvailable={Boolean(options?.edits)}
+                      editInstruction={slide.edit ?? ""}
+                      onUpload={(file) => uploadReference(slide, file)}
+                      onSelect={(reference) =>
+                        updateSlide(slide.id, { reference, error: "" }, false)
+                      }
+                      onUseOriginal={() => {
+                        if (slide.reference)
+                          applyOriginalPhoto(slide, slide.reference)
+                      }}
+                      onEditInstruction={(edit) =>
+                        updateSlide(slide.id, { edit }, false)
+                      }
+                      onGenerate={() => createArtwork([slide], "product")}
+                      onEditActive={
+                        slide.artwork?.mode === "ai" &&
+                        slide.artwork.productMediaId === slide.reference?.id
+                          ? () => createArtwork([slide], "edit")
+                          : undefined
+                      }
+                    />
+                    {slide.artwork?.mode === "original" && (
+                      <label className="grid min-w-0 gap-1 text-sm">
+                        Bingkai foto asli
+                        <select
+                          className={selectClass}
+                          value={slide.artwork.fit}
+                          disabled={locked}
+                          onChange={(event) => {
+                            if (!slide.artwork) return
+                            const fit =
+                              event.target.value === "cover"
+                                ? "cover"
+                                : "contain"
+                            updateSlide(slide.id, {
+                              artwork: { ...slide.artwork, fit },
+                            })
+                          }}
+                        >
+                          <option value="contain">Tampilkan foto utuh</option>
+                          <option value="cover">Potong dari tengah</option>
+                        </select>
+                      </label>
+                    )}
+                    {!slide.reference && slide.artwork && options?.edits && (
                       <label className="grid gap-1 text-sm">
-                        Instruksi edit gambar
+                        Instruksi edit gambar aktif
                         <Input
                           maxLength={500}
                           value={slide.edit ?? ""}
@@ -718,25 +920,26 @@ export function CarouselBoard({
                       </p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="outline"
-                        disabled={
-                          locked ||
-                          !options?.imageConfigured ||
-                          !slide.visual.trim() ||
-                          !direction.trim()
-                        }
-                        onClick={() => createArtwork([slide])}
-                      >
-                        {slide.artwork ? "Buat ulang gambar" : "Buat gambar"}
-                      </Button>
-                      {slide.artwork && options?.edits && (
+                      {!slide.reference && options?.imageConfigured && (
+                        <Button
+                          variant="outline"
+                          disabled={
+                            locked || !slide.visual.trim() || !direction.trim()
+                          }
+                          onClick={() => createArtwork([slide])}
+                        >
+                          {slide.artwork
+                            ? "Buat ulang gambar tanpa referensi"
+                            : "Buat gambar tanpa referensi"}
+                        </Button>
+                      )}
+                      {!slide.reference && slide.artwork && options?.edits && (
                         <Button
                           variant="outline"
                           disabled={locked || !slide.edit?.trim()}
-                          onClick={() => createArtwork([slide], true)}
+                          onClick={() => createArtwork([slide], "edit")}
                         >
-                          Terapkan edit
+                          Edit gambar aktif
                         </Button>
                       )}
                       {slide.previousArtwork && (
@@ -764,10 +967,7 @@ export function CarouselBoard({
                   locked ||
                   !complete ||
                   slides.some(
-                    (slide) =>
-                      !slide.headline.trim() ||
-                      !slide.body.trim() ||
-                      !slide.visual.trim()
+                    (slide) => !slide.headline.trim() || !slide.body.trim()
                   )
                 }
               >
@@ -884,7 +1084,7 @@ export function CarouselBoard({
                   <Button
                     variant="outline"
                     disabled={Boolean(busy) || !reviewed || !profileName.trim()}
-                    onClick={saveStyle}
+                    onClick={() => saveStyle()}
                   >
                     {profileParent
                       ? "Simpan sebagai versi baru"
@@ -892,7 +1092,7 @@ export function CarouselBoard({
                   </Button>
                 </div>
               )}
-              {profileId && (
+              {profileId && profileId !== modernTechId && (
                 <p className="text-sm text-muted-foreground">
                   Versi profil aktif v
                   {

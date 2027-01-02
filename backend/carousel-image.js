@@ -103,4 +103,4 @@ async function generateImage(ai, fetchImpl, { prompt, ratio, inputs }) {
   }
 }
 
-module.exports = { generateImage, ImageError, readImage };
+module.exports = { generateImage, ImageError, maxImageBytes, readImage };

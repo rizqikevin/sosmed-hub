@@ -31,7 +31,7 @@ import type {
 } from "@/lib/types"
 
 const FIELD_CLASS =
-  "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
 
 const EMPTY_FORM: AutomationRuleForm = {
   id: null,
@@ -65,6 +65,32 @@ const PLATFORM_LABELS: Record<AutomationPlatform, string> = {
   instagram: "Instagram",
   facebook: "Facebook Page",
   threads: "Threads",
+}
+
+const LOG_SOURCE_LABELS: Record<string, string> = {
+  webhook: "Webhook",
+  simulator: "Simulator",
+}
+
+const LOG_STATUS_LABELS: Record<string, string> = {
+  skipped: "Dilewati",
+  simulated: "Simulasi",
+  sent: "Terkirim",
+  failed: "Gagal",
+}
+
+const LOG_MODE_LABELS: Record<string, string> = {
+  dry_run: "Simulasi",
+  webhook: "Webhook",
+  live: "Live",
+}
+
+const SIM_STATUS_LABELS: Record<string, string> = {
+  matched: "Cocok",
+  no_match: "Tidak cocok",
+  ignored: "Diabaikan",
+  duplicate: "Duplikat",
+  cooldown: "Cooldown",
 }
 
 function platformAllowsChannel(
@@ -443,7 +469,9 @@ export function AutomationsBoard({
               disabled={loading}
             >
               <RefreshCw
-                className={loading ? "size-4 animate-spin" : "size-4"}
+                className={
+                  loading ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
+                }
               />
               Muat Ulang
             </Button>
@@ -532,11 +560,13 @@ export function AutomationsBoard({
             </div>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            Channel IG/FB live: {status?.liveChannelsCount ?? 0} · Channel
-            Threads live: {status?.threadsLiveChannelsCount ?? 0} · Zona waktu
-            log: {tzLabel}
-          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>Channel IG/FB live: {status?.liveChannelsCount ?? 0}</span>
+            <span>
+              Channel Threads live: {status?.threadsLiveChannelsCount ?? 0}
+            </span>
+            <span>Zona waktu log: {tzLabel}</span>
+          </div>
         </CardContent>
       </Card>
 
@@ -1029,11 +1059,11 @@ export function AutomationsBoard({
                     simResult.status === "matched" ? "default" : "secondary"
                   }
                 >
-                  {simResult.status}
+                  {SIM_STATUS_LABELS[simResult.status] ?? simResult.status}
                 </Badge>
                 {simResult.matchedKeyword && (
                   <span className="text-xs text-muted-foreground">
-                    Keyword cocok:{" "}
+                    Kata kunci cocok:{" "}
                     <strong className="text-foreground">
                       {simResult.matchedKeyword}
                     </strong>
@@ -1066,7 +1096,7 @@ export function AutomationsBoard({
           <CardTitle className="text-base">Log Aktivitas Auto-Reply</CardTitle>
           <div className="flex flex-wrap gap-2">
             <select
-              className="rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+              className="rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
               value={logPlatformFilter}
               onChange={(e) =>
                 setLogPlatformFilter(
@@ -1084,7 +1114,7 @@ export function AutomationsBoard({
               <option value="threads">Threads</option>
             </select>
             <select
-              className="rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+              className="rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
               value={logSourceFilter}
               onChange={(e) =>
                 setLogSourceFilter(
@@ -1112,12 +1142,16 @@ export function AutomationsBoard({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant="outline">{log.platform.toUpperCase()}</Badge>
-                    <Badge variant="secondary">{log.source}</Badge>
+                    <Badge variant="secondary">
+                      {LOG_SOURCE_LABELS[log.source] ?? log.source}
+                    </Badge>
                     <Badge variant={statusBadgeVariant(log.commentReplyStatus)}>
-                      Komentar: {log.commentReplyStatus}
+                      Komentar:{" "}
+                      {LOG_STATUS_LABELS[log.commentReplyStatus] ??
+                        log.commentReplyStatus}
                     </Badge>
                     <Badge variant={statusBadgeVariant(log.dmStatus)}>
-                      DM: {log.dmStatus}
+                      DM: {LOG_STATUS_LABELS[log.dmStatus] ?? log.dmStatus}
                     </Badge>
                   </div>
                   <span className="text-muted-foreground">
@@ -1126,19 +1160,20 @@ export function AutomationsBoard({
                 </div>
                 <p className="break-words">
                   <span className="font-medium">
-                    {log.commenterName || log.commenterId || "User"}:
+                    {log.commenterName || log.commenterId || "Pengguna"}:
                   </span>{" "}
                   {log.commentText}
                 </p>
                 <p className="text-muted-foreground">
-                  Aturan: {log.ruleName || "-"} · Keyword:{" "}
-                  {log.matchedKeyword || "-"} · Mode: {log.mode}
+                  Aturan: {log.ruleName || "-"} · Kata kunci:{" "}
+                  {log.matchedKeyword || "-"} · Mode:{" "}
+                  {LOG_MODE_LABELS[log.mode] ?? log.mode}
                 </p>
                 {(log.commentReplyError || log.dmError) && (
                   <p className="break-words text-destructive">
                     {log.commentReplyError &&
-                      `Komentar err: ${log.commentReplyError} `}
-                    {log.dmError && `DM err: ${log.dmError}`}
+                      `Gagal komentar: ${log.commentReplyError} `}
+                    {log.dmError && `Gagal DM: ${log.dmError}`}
                   </p>
                 )}
               </div>

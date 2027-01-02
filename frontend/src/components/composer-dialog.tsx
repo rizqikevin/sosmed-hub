@@ -390,7 +390,7 @@ export function ComposerDialog(props: ComposerDialogProps) {
                   </Label>
                   <select
                     id="react-composer-ai-tone"
-                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                    className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                     value={composer.aiTone}
                     onChange={(event) =>
                       updateComposer(

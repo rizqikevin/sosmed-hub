@@ -379,7 +379,7 @@ export function AssistantBoard({
                 role="status"
               >
                 <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 </span>
                 <span>Asisten sedang menyusun jawaban…</span>
               </div>
@@ -512,7 +512,7 @@ export function AssistantBoard({
               data-audit="assistant-send"
             >
               {chatBusy ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <ArrowUp className="size-5" />
               )}
@@ -669,7 +669,7 @@ function MessageBubble({
                       data-audit="assistant-confirm"
                     >
                       {confirmBusy ? (
-                        <Loader2 className="size-4 animate-spin" />
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                       ) : (
                         <CheckCircle2 className="size-4" />
                       )}
@@ -704,7 +704,7 @@ function MessageBubble({
                       disabled={controlsLocked}
                       onChange={(event) => setScheduleTime(event.target.value)}
                       aria-label={`Jam jadwal ${tzLabel}`}
-                      className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                       data-audit="assistant-shortcut-time"
                     />
                   </label>
@@ -719,7 +719,7 @@ function MessageBubble({
                     data-audit="assistant-shortcut-by-date"
                   >
                     {shortcutBusy ? (
-                      <Loader2 className="size-3.5 animate-spin" />
+                      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
                     ) : (
                       <CalendarClock className="size-3.5" />
                     )}
@@ -916,7 +916,7 @@ function ActionProposalCard({
                   {preview.warnings.map((warning, warnIdx) => (
                     <li
                       key={warnIdx}
-                      className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"
+                      className="flex items-start gap-1.5 text-xs text-warning"
                     >
                       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                       <span className="break-words">{warning}</span>
@@ -958,7 +958,7 @@ function ActionProposalCard({
               data-audit="assistant-action-confirm"
             >
               {busy ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <CheckCircle2 className="size-4" />
               )}

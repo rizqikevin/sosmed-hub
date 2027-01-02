@@ -132,6 +132,16 @@ function createApp(overrides = {}) {
           console.error('[Insights Sync Error]', error)
         );
       }
+      if (tickCount === 1 || tickCount % 240 === 0) {
+        meta.checkTokenHealthAndAlert({
+          env,
+          fetchImpl: overrides.fetchImpl,
+          tzOffsetMinutes: config.tzOffsetMinutes,
+          tzLabel: config.tzLabel,
+        }).catch((error) =>
+          console.error('[Meta Token Health Error]', error)
+        );
+      }
     }, config.schedulerIntervalMs);
     timer.unref?.();
   }

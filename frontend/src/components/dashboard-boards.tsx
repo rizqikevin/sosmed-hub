@@ -44,6 +44,12 @@ export const navItems = [
   { view: "assistant", label: "Asisten AI", icon: MessageSquare },
 ] as const
 
+const PUBLISH_MODE_LABELS: Record<string, string> = {
+  dry_run: "Simulasi",
+  webhook: "Webhook",
+  live: "Live",
+}
+
 export function ImporterBoard({
   baseDir,
   bundles,
@@ -68,7 +74,11 @@ export function ImporterBoard({
             </p>
           </div>
           <Button onClick={onScan} disabled={busy}>
-            <RefreshCw className={busy ? "size-4 animate-spin" : "size-4"} />
+            <RefreshCw
+              className={
+                busy ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
+              }
+            />
             {busy ? "Memindai…" : "Scan Ulang"}
           </Button>
         </CardContent>
@@ -157,13 +167,13 @@ export function AnalyticsBoard({
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={onSyncAll} disabled={syncBusy}>
           <RefreshCw
-            className={`size-4 ${syncBusy ? "animate-spin" : ""}`}
+            className={`size-4 ${syncBusy ? "animate-spin motion-reduce:animate-none" : ""}`}
           />
           {syncBusy ? "Menyinkronkan…" : "Sync Semua Metrik"}
         </Button>
         <Button variant="outline" onClick={onRefresh}>
           <RefreshCw className="size-4" />
-          Refresh Analytics
+          Segarkan Analitik
         </Button>
       </div>
       {syncNotice && (
@@ -226,7 +236,7 @@ export function AnalyticsBoard({
                     <th className="px-2 py-2 text-right">Draft</th>
                     <th className="px-2 py-2 text-right">Jadwal</th>
                     <th className="px-2 py-2 text-right">Terbit</th>
-                    <th className="px-2 py-2 text-right">Views</th>
+                    <th className="px-2 py-2 text-right">Tayangan</th>
                     <th className="px-2 py-2 text-right">ER</th>
                   </tr>
                 </thead>
@@ -241,17 +251,19 @@ export function AnalyticsBoard({
                           />
                           {row.label}
                         </td>
-                        <td className="px-2 py-3 text-right">{row.draft}</td>
-                        <td className="px-2 py-3 text-right">
+                        <td className="px-2 py-3 text-right tabular-nums">
+                          {row.draft}
+                        </td>
+                        <td className="px-2 py-3 text-right tabular-nums">
                           {row.scheduled}
                         </td>
-                        <td className="px-2 py-3 text-right">
+                        <td className="px-2 py-3 text-right tabular-nums">
                           {row.published}
                         </td>
-                        <td className="px-2 py-3 text-right">
+                        <td className="px-2 py-3 text-right tabular-nums">
                           {number(row.views)}
                         </td>
-                        <td className="px-2 py-3 text-right">
+                        <td className="px-2 py-3 text-right tabular-nums">
                           {row.engagementRate === null
                             ? "—"
                             : `${row.engagementRate}%`}
@@ -284,7 +296,7 @@ export function AnalyticsBoard({
                   key={day.dateKey}
                   className="flex h-full flex-1 flex-col items-center justify-end gap-2"
                 >
-                  <span className="font-mono text-xs font-semibold">
+                  <span className="font-mono text-xs font-semibold tabular-nums">
                     {day.count}
                   </span>
                   <div
@@ -336,7 +348,7 @@ export function AnalyticsBoard({
                               : "destructive"
                           }
                         >
-                          {log.mode}
+                          {PUBLISH_MODE_LABELS[log.mode] ?? log.mode}
                         </Badge>
                       </td>
                       <td className="px-2 py-3 font-mono text-xs text-muted-foreground">
@@ -376,10 +388,12 @@ export function MetricCard({
   return (
     <Card>
       <CardContent className="pt-6">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <p className="text-xs font-medium text-muted-foreground">
           {label}
         </p>
-        <p className="mt-2 text-3xl font-semibold tracking-tight">{value}</p>
+        <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
+          {value}
+        </p>
         <p className="mt-2 text-xs text-muted-foreground">{note}</p>
       </CardContent>
     </Card>
@@ -539,17 +553,19 @@ export function AccountsBoard({
             <CardContent className="space-y-4">
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-md bg-muted/50 p-2">
-                  <p className="font-semibold">{channel.counts?.draft ?? 0}</p>
+                  <p className="font-semibold tabular-nums">
+                    {channel.counts?.draft ?? 0}
+                  </p>
                   <p className="text-[11px] text-muted-foreground">Draft</p>
                 </div>
                 <div className="rounded-md bg-muted/50 p-2">
-                  <p className="font-semibold">
+                  <p className="font-semibold tabular-nums">
                     {channel.counts?.scheduled ?? 0}
                   </p>
                   <p className="text-[11px] text-muted-foreground">Terjadwal</p>
                 </div>
                 <div className="rounded-md bg-muted/50 p-2">
-                  <p className="font-semibold">
+                  <p className="font-semibold tabular-nums">
                     {channel.counts?.published ?? 0}
                   </p>
                   <p className="text-[11px] text-muted-foreground">Terbit</p>
@@ -685,7 +701,7 @@ export function MediaBoard({
             onChange={(event) => onSearch(event.target.value)}
           />
           <select
-            className="h-9 rounded-md border bg-background px-3 text-sm"
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             value={kindFilter}
             onChange={(event) =>
               onKindFilter(event.target.value as "all" | "image" | "video")
@@ -727,7 +743,7 @@ export function MediaBoard({
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {media.map((asset) => (
+          {media.map((asset, index) => (
             <Card key={asset.id} className="overflow-hidden">
               <div className="aspect-video bg-muted">
                 {asset.mediaKind === "image" ? (
@@ -735,7 +751,8 @@ export function MediaBoard({
                     className="size-full object-cover"
                     src={asset.url}
                     alt={asset.altText || asset.originalName}
-                    loading="lazy"
+                    loading={index === 0 ? "eager" : "lazy"}
+                    fetchPriority={index === 0 ? "high" : undefined}
                   />
                 ) : (
                   <video
@@ -854,7 +871,7 @@ export function QueueBoard({
             onChange={(event) => onSearch(event.target.value)}
           />
           <select
-            className="h-9 rounded-md border bg-background px-3 text-sm"
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             value={channelFilter}
             onChange={(event) => onChannelFilter(event.target.value)}
           >
@@ -866,7 +883,7 @@ export function QueueBoard({
             ))}
           </select>
           <select
-            className="h-9 rounded-md border bg-background px-3 text-sm"
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             value={statusFilter}
             onChange={(event) =>
               onStatusFilter(event.target.value as QueueStatus | "all")
@@ -1013,7 +1030,7 @@ export function QueueBoard({
                             disabled={busy}
                           >
                             <RefreshCw
-                              className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`}
+                              className={`size-3.5 ${isSyncing ? "animate-spin motion-reduce:animate-none" : ""}`}
                             />
                             {isSyncing ? "Menyinkronkan…" : "Sync Meta"}
                           </Button>

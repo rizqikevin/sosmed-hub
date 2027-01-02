@@ -4,15 +4,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Image,
-  LogOut,
   Menu,
+  Moon,
   Play,
   Plus,
   RefreshCw,
+  Sun,
   X,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { useTheme } from "@/components/theme-provider"
 import {
   CalendarGrid,
   ImporterBoard,
@@ -139,7 +141,12 @@ export function App() {
     publishQueueTarget,
   } = useDashboard()
   const assistant = useAssistant(refresh)
+  const { resolvedTheme, setTheme } = useTheme()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const toggleTheme = () =>
+    setTheme(resolvedTheme === "dark" ? "light" : "dark")
+  const themeToggleLabel =
+    resolvedTheme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
 
   return (
     <div className="min-h-svh bg-background text-foreground">
@@ -209,8 +216,18 @@ export function App() {
             >
               JSON
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Keluar" disabled>
-              <LogOut className="size-4" />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={themeToggleLabel}
+              title={themeToggleLabel}
+              onClick={toggleTheme}
+            >
+              {resolvedTheme === "dark" ? (
+                <Sun className="size-4" />
+              ) : (
+                <Moon className="size-4" />
+              )}
             </Button>
           </div>
         </div>
@@ -224,7 +241,7 @@ export function App() {
           aria-label="Menu navigasi"
         >
           <div
-            className="fixed inset-0 bg-black/50"
+            className="fixed inset-0 bg-scrim"
             onClick={() => setMobileNavOpen(false)}
           />
           <aside className="fixed inset-y-0 left-0 flex w-72 max-w-[82vw] flex-col border-r bg-sidebar p-5 shadow-xl">
@@ -307,6 +324,19 @@ export function App() {
                 >
                   JSON
                 </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={themeToggleLabel}
+                  title={themeToggleLabel}
+                  onClick={toggleTheme}
+                >
+                  {resolvedTheme === "dark" ? (
+                    <Sun className="size-4" />
+                  ) : (
+                    <Moon className="size-4" />
+                  )}
+                </Button>
               </div>
             </div>
           </aside>
@@ -370,7 +400,9 @@ export function App() {
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={refresh} disabled={loading}>
               <RefreshCw
-                className={loading ? "size-4 animate-spin" : "size-4"}
+                className={
+                  loading ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
+                }
               />
               Refresh
             </Button>
@@ -394,22 +426,6 @@ export function App() {
               {queueBusyTargetId === "scheduler"
                 ? "Menjalankan…"
                 : "Jalankan Antrean"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                window.location.href = "/api/export?format=csv"
-              }}
-            >
-              Export CSV
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                window.location.href = "/api/export?format=json"
-              }}
-            >
-              Export JSON
             </Button>
             <Button onClick={openComposer}>
               <Plus className="size-4" />
@@ -653,7 +669,7 @@ export function App() {
                 {!loading && !error && posts.length === 0 && (
                   <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
                     <p className="font-medium text-foreground">
-                      Kalender masih kosong — belum ada jadwal tersimpan.
+                      Kalender masih kosong, belum ada jadwal tersimpan.
                     </p>
                     <p className="mt-1">
                       Buat postingan pertama atau impor folder Siap Upload untuk

@@ -85,6 +85,13 @@ type AppDialogsProps = {
 
 const weekDays = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
 const metricFields = ["views", "likes", "comments", "saves", "shares"] as const
+const METRIC_FIELD_LABELS: Record<(typeof metricFields)[number], string> = {
+  views: "Tayangan",
+  likes: "Suka",
+  comments: "Komentar",
+  saves: "Simpan",
+  shares: "Bagikan",
+}
 const POST_FORMAT_OPTIONS: Array<{
   value: PostFormat
   label: string
@@ -631,7 +638,7 @@ function ComposerDialog({
             />
             <div className="flex items-center gap-2">
               <Label htmlFor="react-composer-ai-tone" className="text-xs">Nada</Label>
-              <select id="react-composer-ai-tone" className="h-8 rounded-md border bg-background px-2 text-xs" value={composer.aiTone} onChange={(event) => updateComposer("aiTone", event.target.value as "personal" | "company")}>
+              <select id="react-composer-ai-tone" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50" value={composer.aiTone} onChange={(event) => updateComposer("aiTone", event.target.value as "personal" | "company")}>
                 <option value="personal">Personal & natural</option>
                 <option value="company">Brand / perusahaan</option>
               </select>
@@ -651,7 +658,7 @@ function ComposerDialog({
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label="Pilih template konten"
-                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                   value={selectedTemplate?.id ?? ""}
                   onChange={(event) =>
                     setSelectedTemplateId(event.target.value)
@@ -682,7 +689,7 @@ function ComposerDialog({
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label="Pilih short link UTM"
-                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                   value={selectedLink?.id ?? ""}
                   onChange={(event) => setSelectedLinkId(event.target.value)}
                 >
@@ -864,7 +871,7 @@ function ChannelDialog({
               <div className="grid gap-2">
                 <Label>Platform</Label>
                 <select
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                   value={channelForm.platform}
                   disabled={Boolean(channelForm.id)}
                   onChange={(event) =>
@@ -926,7 +933,7 @@ function ChannelDialog({
             <div className="grid gap-2">
               <Label>Mode Pengiriman</Label>
               <select
-                className="h-9 rounded-md border bg-background px-3 text-sm"
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                 value={channelForm.connectionMode}
                 disabled={channelForm.envTokenKey === "META_OAUTH"}
                 onChange={(event) =>
@@ -1010,7 +1017,7 @@ function ChannelDialog({
                 <Label>Tambah Slot Mingguan</Label>
                 <div className="flex gap-2">
                   <select
-                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                     value={channelForm.dayOfWeek}
                     onChange={(event) =>
                       setChannelForm({
@@ -1126,7 +1133,7 @@ function MetricsDialog({
                   disabled={busy || syncBusy}
                 >
                   <RefreshCw
-                    className={`size-3.5 ${syncBusy ? "animate-spin" : ""}`}
+                    className={`size-3.5 ${syncBusy ? "animate-spin motion-reduce:animate-none" : ""}`}
                   />
                   {syncBusy ? "Menyinkronkan…" : "Sync dari Meta"}
                 </Button>
@@ -1155,11 +1162,7 @@ function MetricsDialog({
             <div className="grid grid-cols-2 gap-3">
               {metricFields.map((field) => (
                 <div key={field} className="grid gap-2">
-                  <Label>
-                    {field === "comments"
-                      ? "Komentar"
-                      : field[0].toUpperCase() + field.slice(1)}
-                  </Label>
+                  <Label>{METRIC_FIELD_LABELS[field]}</Label>
                   <Input
                     type="number"
                     min="0"

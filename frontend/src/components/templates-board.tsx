@@ -49,7 +49,7 @@ export const TEMPLATE_KIND_LABELS: Record<TemplateKind, string> = {
 }
 
 const SELECT_CLASS =
-  "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
 
 const EMPTY_TEMPLATE_FORM: ContentTemplateForm = {
   id: null,
@@ -436,7 +436,11 @@ export function TemplatesBoard({
           disabled={busy}
           onClick={() => void onRefresh()}
         >
-          <RefreshCw className={busy ? "size-4 animate-spin" : "size-4"} />
+          <RefreshCw
+            className={
+              busy ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
+            }
+          />
           Muat Ulang
         </Button>
       </div>
@@ -777,7 +781,7 @@ export function TemplatesBoard({
       ) : (
         <div className="space-y-4">
           {!publicBaseUrlConfigured && (
-            <Card className="border-amber-500/40 bg-amber-500/5">
+            <Card className="border-warning/40 bg-warning/5">
               <CardContent className="pt-5 text-xs text-foreground">
                 <span className="font-medium">Info domain publik:</span>{" "}
                 <code>PUBLIC_BASE_URL</code> HTTPS belum dikonfigurasi di{" "}
@@ -792,13 +796,15 @@ export function TemplatesBoard({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs text-muted-foreground">Total Link</p>
-                <p className="mt-1 text-2xl font-semibold">{links.length}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
+                  {links.length}
+                </p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs text-muted-foreground">Link Aktif</p>
-                <p className="mt-1 text-2xl font-semibold">
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {activeLinksCount}
                 </p>
               </CardContent>
@@ -806,7 +812,9 @@ export function TemplatesBoard({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs text-muted-foreground">Total Klik</p>
-                <p className="mt-1 text-2xl font-semibold">{totalClicks}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
+                  {totalClicks}
+                </p>
               </CardContent>
             </Card>
           </div>

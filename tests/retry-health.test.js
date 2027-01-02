@@ -17,6 +17,7 @@ const {
 const { syncDueMetrics } = require('../lib/insights');
 const { formatPublishNotification, formatTokenHealthAlert, formatInsightsHealthAlert } = require('../lib/telegram');
 const { publishMeta } = require('../lib/publishers/meta');
+const { publishWebhook } = require('../lib/publishers/webhook');
 
 function makeTempApp(extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sosmedhub-retry-'));
@@ -58,10 +59,39 @@ test('classifyPublishError distinguishes transient vs permanent errors accuratel
   assert.equal(classifyPublishError(Object.assign(new Error('perm'), { metaCode: 10 })).retryable, false);
   assert.equal(classifyPublishError(Object.assign(new Error('invalid'), { metaCode: 100 })).retryable, false);
   assert.equal(classifyPublishError(Object.assign(new Error('sub'), { metaCode: 200 })).retryable, false);
-  assert.equal(
-    classifyPublishError(Object.assign(new Error('no id'), { code: 'META_MISSING_EXTERNAL_ID', retryable: false })).retryable,
-    false
+  const missingIdClass = classifyPublishError(
+    Object.assign(new Error('no id'), { code: 'META_MISSING_EXTERNAL_ID', retryable: false, containerId: 'c_1' })
   );
+  assert.equal(missingIdClass.retryable, false);
+  assert.equal(missingIdClass.ambiguous, true);
+  assert.equal(missingIdClass.containerId, 'c_1');
+
+  const ambMetaClass = classifyPublishError(
+    Object.assign(new Error('timeout'), {
+      code: 'META_AMBIGUOUS_PUBLISH',
+      isTimeout: true,
+      retryable: false,
+      remoteCommitAmbiguous: true,
+      publishStage: 'publish',
+      containerId: 'c_2',
+    })
+  );
+  assert.equal(ambMetaClass.retryable, false);
+  assert.equal(ambMetaClass.ambiguous, true);
+  assert.equal(ambMetaClass.publishStage, 'publish');
+  assert.equal(ambMetaClass.containerId, 'c_2');
+
+  const ambWhClass = classifyPublishError(
+    Object.assign(new Error('wh 502'), {
+      code: 'WEBHOOK_AMBIGUOUS_PUBLISH',
+      httpStatus: 502,
+      retryable: false,
+      remoteCommitAmbiguous: true,
+      publishStage: 'webhook',
+    })
+  );
+  assert.equal(ambWhClass.retryable, false);
+  assert.equal(ambWhClass.ambiguous, true);
   assert.equal(classifyPublishError(new Error('Media tidak valid untuk IG Stories')).retryable, false);
 });
 
@@ -116,6 +146,17 @@ test('telegram formatters escape HTML for retrying, token health, and insights h
   });
   assert.match(insMsg, /Gangguan Sync Insights Meta/);
   assert.match(insMsg, /Gagal berturut-turut: 2x/);
+
+  const ambFailMsg = formatPublishNotification({
+    status: 'failed',
+    postTitle: 'Live <IG>',
+    channelName: 'IG Main',
+    platform: 'instagram',
+    error: 'Timeout',
+    ambiguous: true,
+  });
+  assert.match(ambFailMsg, /Status publish ambigu/);
+  assert.match(ambFailMsg, /cek akun dulu/);
 });
 
 test('publishMeta attaches httpStatus/metaCode and redacts secret token', async () => {
@@ -179,7 +220,7 @@ test('processTarget retries transient webhook 503 up to maxAttempts, notifies Te
       }
       hookCalls += 1;
       if (hookCalls <= 3) {
-        return new Response('server busy', { status: 503 });
+        return Response.json({ error: 'server busy', retryable: true }, { status: 503 });
       }
       return Response.json({ externalId: 'ext_ok_1' }, { status: 200 });
     };
@@ -479,6 +520,372 @@ test('syncDueMetrics alerts Telegram after consecutive META_PERMISSION_DENIED / 
     assert.equal(rOk[0].ok, true);
     const stateRow = app.db.prepare("SELECT value FROM app_meta WHERE key = 'insights_health_state'").get();
     assert.deepEqual(JSON.parse(stateRow.value), {});
+  } finally {
+    await cleanup();
+  }
+});
+
+test('publishMeta marks publish-step timeout/5xx/invalid-JSON/missing-ID ambiguous and keeps pre-commit/connect errors retryable', async () => {
+  const secret = ['tok', 'ambig', 'redaction', 'test'].join('-');
+  const cdnBase = ['https:', '', 'cdn.example.invalid'].join('/');
+  const uploadBase = ['https:', '', 'rupload.facebook.invalid'].join('/');
+  const imgUrl = cdnBase + '/pic.jpg';
+  const vidUrl = cdnBase + '/vid.mp4';
+
+  // 1. Pre-commit IG container 503 -> retryable, NOT ambiguous
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'instagram',
+        accountId: 'ig_1',
+        token: secret,
+        caption: 'Hi',
+        mediaItems: [{ url: imgUrl, kind: 'image' }],
+        fetchImpl: async () => new Response('down', { status: 503 }),
+      }),
+    (err) => {
+      assert.equal(err.retryable, true);
+      assert.equal(Boolean(err.remoteCommitAmbiguous), false);
+      assert.equal(err.publishStage, 'pre_commit');
+      return true;
+    }
+  );
+
+  // 2. Publish-step ECONNREFUSED -> retryable (never connected)
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'threads',
+        accountId: 'th_1',
+        token: secret,
+        caption: 'Hi',
+        fetchImpl: async (url) => {
+          if (String(url).endsWith('/threads')) return Response.json({ id: 'th_c1' });
+          const e = new Error('connect ECONNREFUSED');
+          e.code = 'ECONNREFUSED';
+          throw e;
+        },
+      }),
+    (err) => {
+      assert.equal(err.retryable, true);
+      assert.equal(Boolean(err.remoteCommitAmbiguous), false);
+      assert.equal(err.publishStage, 'publish_connect');
+      assert.equal(err.containerId, 'th_c1');
+      return true;
+    }
+  );
+
+  // 3. Publish-step HTTP 429 -> retryable (rate limited before publish)
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'threads',
+        accountId: 'th_1',
+        token: secret,
+        caption: 'Hi',
+        fetchImpl: async (url) => {
+          if (String(url).endsWith('/threads')) return Response.json({ id: 'th_c2' });
+          return Response.json({ error: { code: 4, message: 'rate limit' } }, { status: 429 });
+        },
+      }),
+    (err) => {
+      assert.equal(err.retryable, true);
+      assert.equal(Boolean(err.remoteCommitAmbiguous), false);
+      return true;
+    }
+  );
+
+  // 4. Threads publish HTTP 500 -> ambiguous, non-retryable, secret redacted
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'threads',
+        accountId: 'th_1',
+        token: secret,
+        caption: 'Hi',
+        fetchImpl: async (url) => {
+          if (String(url).endsWith('/threads')) return Response.json({ id: 'th_c3' });
+          return new Response('upstream err ' + secret, { status: 500 });
+        },
+      }),
+    (err) => {
+      assert.equal(err.code, 'META_AMBIGUOUS_PUBLISH');
+      assert.equal(err.retryable, false);
+      assert.equal(err.remoteCommitAmbiguous, true);
+      assert.equal(err.containerId, 'th_c3');
+      assert.equal(err.message.includes(secret), false);
+      assert.match(err.message, /ambigu/i);
+      return true;
+    }
+  );
+
+  // 5. FB feed invalid JSON on HTTP 200 -> ambiguous, non-retryable
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'facebook',
+        accountId: 'fb_1',
+        token: secret,
+        caption: 'Hi',
+        fetchImpl: async () => new Response('<html>not json</html>', { status: 200 }),
+      }),
+    (err) => {
+      assert.equal(err.code, 'META_AMBIGUOUS_PUBLISH');
+      assert.equal(err.retryable, false);
+      assert.equal(err.remoteCommitAmbiguous, true);
+      return true;
+    }
+  );
+
+  // 6. FB photo_stories missing ID -> META_MISSING_EXTERNAL_ID, ambiguous
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'facebook',
+        accountId: 'fb_1',
+        token: secret,
+        postFormat: 'stories',
+        mediaItems: [{ url: imgUrl, kind: 'image' }],
+        fetchImpl: async (url) => {
+          if (String(url).endsWith('/photos')) return Response.json({ id: 'ph_1' });
+          return Response.json({});
+        },
+      }),
+    (err) => {
+      assert.equal(err.code, 'META_MISSING_EXTERNAL_ID');
+      assert.equal(err.retryable, false);
+      assert.equal(err.remoteCommitAmbiguous, true);
+      assert.equal(err.containerId, 'ph_1');
+      return true;
+    }
+  );
+
+  // 7. FB video_stories upload 503 -> pre-commit retryable; finish {} -> ambiguous missing ID
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'facebook',
+        accountId: 'fb_1',
+        token: secret,
+        postFormat: 'stories',
+        mediaItems: [{ url: vidUrl, kind: 'video' }],
+        fetchImpl: async (url) => {
+          if (String(url).endsWith('/video_stories')) {
+            return Response.json({ video_id: 'v_1', upload_url: uploadBase + '/up/1' });
+          }
+          return new Response('temp error', { status: 503 });
+        },
+      }),
+    (err) => {
+      assert.equal(err.retryable, true);
+      assert.equal(Boolean(err.remoteCommitAmbiguous), false);
+      assert.equal(err.publishStage, 'pre_commit');
+      assert.equal(err.containerId, 'v_1');
+      return true;
+    }
+  );
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'facebook',
+        accountId: 'fb_1',
+        token: secret,
+        postFormat: 'stories',
+        mediaItems: [{ url: vidUrl, kind: 'video' }],
+        fetchImpl: async (url, init) => {
+          const u = String(url);
+          const params = init?.body instanceof URLSearchParams ? init.body : null;
+          if (u.endsWith('/video_stories') && params?.get('upload_phase') === 'start') {
+            return Response.json({ video_id: 'v_2', upload_url: uploadBase + '/up/2' });
+          }
+          if (u.startsWith(uploadBase + '/')) {
+            return Response.json({ success: true });
+          }
+          return Response.json({});
+        },
+      }),
+    (err) => {
+      assert.equal(err.code, 'META_MISSING_EXTERNAL_ID');
+      assert.equal(err.retryable, false);
+      assert.equal(err.remoteCommitAmbiguous, true);
+      assert.equal(err.containerId, 'v_2');
+      return true;
+    }
+  );
+
+  // 8. IG Carousel & Stories publish-step timeout / missing ID -> ambiguous
+  await assert.rejects(
+    () =>
+      publishMeta({
+        platform: 'instagram',
+        accountId: 'ig_1',
+        token: secret,
+        postFormat: 'carousel',
+        mediaItems: [{ url: imgUrl, kind: 'image' }, { url: imgUrl, kind: 'image' }],
+        fetchImpl: async (url, init) => {
+          const u = String(url);
+          if (u.includes('fields=status_code')) return Response.json({ status_code: 'FINISHED' });
+          if (u.endsWith('/media')) {
+            const p = init?.body instanceof URLSearchParams ? init.body : null;
+            return Response.json({ id: p?.get('media_type') === 'CAROUSEL' ? 'ig_car_p1' : 'ig_car_c1' });
+          }
+          const e = new Error('timeout');
+          e.name = 'TimeoutError';
+          throw e;
+        },
+      }),
+    (err) => {
+      assert.equal(err.code, 'META_AMBIGUOUS_PUBLISH');
+      assert.equal(err.retryable, false);
+      assert.equal(err.remoteCommitAmbiguous, true);
+      assert.equal(err.containerId, 'ig_car_p1');
+      return true;
+    }
+  );
+});
+
+test('processTarget fails closed without retry on Meta timeout-after-remote-success and ambiguous webhook failures', async () => {
+  const hookUrl = ['https:', '', 'n8n.example.invalid', 'hook'].join('/');
+  const { app, cleanup } = makeTempApp({
+    env: {
+      THREADS_TOKEN: 'th_live_secret_12345',
+      TELEGRAM_ENABLED: 'true',
+      TELEGRAM_BOT_TOKEN: 'bot:amb',
+      TELEGRAM_CHAT_ID: '888',
+    },
+  });
+  try {
+    const now = '2027-01-02T04:00:00.000Z';
+    const baseMs = Date.parse(now);
+    app.db.prepare(`
+      INSERT INTO channels (id, platform, name, handle, brand_group, connection_mode, env_token_key, account_external_id, active, created_at, updated_at)
+      VALUES ('ch_th_amb', 'threads', 'Threads Live', '@thlive', 'Test', 'live', 'THREADS_TOKEN', 'th_acc_1', 1, ?, ?)
+    `).run(now, now);
+    app.db.prepare(`
+      INSERT INTO channels (id, platform, name, handle, brand_group, connection_mode, webhook_url, active, created_at, updated_at)
+      VALUES ('ch_wh_amb', 'facebook', 'WH Ambiguous', '@whamb', 'Test', 'webhook', ?, 1, ?, ?)
+    `).run(hookUrl, now, now);
+    app.db.prepare(`
+      INSERT INTO posts (id, title, global_caption, is_demo, created_at, updated_at)
+      VALUES ('post_amb', 'Ambiguous Publish Post', 'Halo', 0, ?, ?)
+    `).run(now, now);
+    app.db.prepare(`
+      INSERT INTO post_targets (id, post_id, channel_id, status, scheduled_at, attempts, idempotency_key, created_at, updated_at)
+      VALUES
+        ('t_th_amb', 'post_amb', 'ch_th_amb', 'scheduled', ?, 0, 'idem_th_amb', ?, ?),
+        ('t_wh_503', 'post_amb', 'ch_wh_amb', 'scheduled', ?, 0, 'idem_wh_503', ?, ?),
+        ('t_wh_to', 'post_amb', 'ch_wh_amb', 'scheduled', ?, 0, 'idem_wh_to', ?, ?)
+    `).run(now, now, now, now, now, now, now, now, now);
+
+    const tgEnv = {
+      THREADS_TOKEN: 'th_live_secret_12345',
+      TELEGRAM_ENABLED: 'true',
+      TELEGRAM_BOT_TOKEN: 'bot:amb',
+      TELEGRAM_CHAT_ID: '888',
+    };
+    const tgMessages = [];
+    let threadsPublishCalls = 0;
+    let remoteAccepted = false;
+
+    const rTh = await processTarget(app.db, app.config, 't_th_amb', {
+      env: tgEnv,
+      nowMs: baseMs,
+      maxAttempts: 3,
+      fetchImpl: async (url, init) => {
+        const u = String(url);
+        if (u.includes('api.telegram.org')) {
+          tgMessages.push(JSON.parse(init.body).text);
+          return Response.json({ ok: true, result: { message_id: tgMessages.length } });
+        }
+        if (u.endsWith('/threads')) {
+          return Response.json({ id: 'th_container_42' });
+        }
+        if (u.endsWith('/threads_publish')) {
+          threadsPublishCalls += 1;
+          // Remote accepted & published, then connection timed out before response reached us
+          remoteAccepted = true;
+          const e = new Error('The operation was aborted due to timeout');
+          e.name = 'TimeoutError';
+          throw e;
+        }
+        throw new Error('Unexpected URL: ' + u);
+      },
+    });
+    assert.equal(remoteAccepted, true);
+    assert.equal(threadsPublishCalls, 1, 'Must never auto-retry ambiguous publish');
+    assert.equal(rTh.ok, false);
+    assert.equal(rTh.retrying, false);
+    assert.equal(rTh.ambiguous, true);
+    assert.equal(rTh.containerId, 'th_container_42');
+    assert.equal(rTh.retryReason, 'ambiguous_remote_commit');
+    assert.equal(app.db.prepare('SELECT status, attempts FROM post_targets WHERE id = ?').get('t_th_amb').status, 'failed');
+    const logMeta = JSON.parse(
+      app.db.prepare('SELECT response_json FROM publish_logs WHERE target_id = ?').get('t_th_amb').response_json
+    );
+    assert.equal(logMeta.ambiguous, true);
+    assert.equal(logMeta.containerId, 'th_container_42');
+    assert.equal(logMeta.publishStage, 'publish');
+    assert.match(tgMessages[0], /Status publish ambigu/);
+
+    // Webhook plain 503 (no explicit retryable: true) must fail closed
+    const rWh503 = await processTarget(app.db, app.config, 't_wh_503', {
+      env: tgEnv,
+      nowMs: baseMs,
+      maxAttempts: 3,
+      fetchImpl: async (url, init) => {
+        if (String(url).includes('api.telegram.org')) {
+          tgMessages.push(JSON.parse(init.body).text);
+          return Response.json({ ok: true, result: { message_id: tgMessages.length } });
+        }
+        return new Response('upstream 503', { status: 503 });
+      },
+    });
+    assert.equal(rWh503.retrying, false);
+    assert.equal(rWh503.ambiguous, true);
+    assert.equal(app.db.prepare('SELECT status FROM post_targets WHERE id = ?').get('t_wh_503').status, 'failed');
+    assert.match(tgMessages[1], /Status publish ambigu/);
+
+    // Webhook timeout must fail closed
+    const rWhTo = await processTarget(app.db, app.config, 't_wh_to', {
+      env: tgEnv,
+      nowMs: baseMs,
+      maxAttempts: 3,
+      fetchImpl: async (url, init) => {
+        if (String(url).includes('api.telegram.org')) {
+          tgMessages.push(JSON.parse(init.body).text);
+          return Response.json({ ok: true, result: { message_id: tgMessages.length } });
+        }
+        const e = new Error('timeout');
+        e.name = 'TimeoutError';
+        throw e;
+      },
+    });
+    assert.equal(rWhTo.retrying, false);
+    assert.equal(rWhTo.ambiguous, true);
+
+    // Webhook ECONNREFUSED and 429 stay retryable
+    await assert.rejects(
+      () =>
+        publishWebhook({
+          webhookUrl: hookUrl,
+          payload: { idempotencyKey: 'k1' },
+          fetchImpl: async () => {
+            const e = new Error('connect ECONNREFUSED');
+            e.code = 'ECONNREFUSED';
+            throw e;
+          },
+        }),
+      (err) => err.retryable === true && err.remoteCommitAmbiguous === false && err.publishStage === 'webhook_connect'
+    );
+    await assert.rejects(
+      () =>
+        publishWebhook({
+          webhookUrl: hookUrl,
+          payload: { idempotencyKey: 'k2' },
+          fetchImpl: async () => new Response('too many', { status: 429 }),
+        }),
+      (err) => err.retryable === true && err.remoteCommitAmbiguous === false
+    );
   } finally {
     await cleanup();
   }

@@ -60,6 +60,7 @@ export type Post = {
   title: string
   globalCaption: string
   sourceRef?: string
+  isDemo?: boolean
   media?: MediaAsset[]
   firstComment?: string
   pillar?: string

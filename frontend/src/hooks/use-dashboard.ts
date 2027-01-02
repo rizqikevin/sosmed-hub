@@ -1175,6 +1175,7 @@ export function useDashboard() {
   async function runSchedulerTick() {
     setQueueBusyTargetId("scheduler")
     setQueueError(null)
+    setQueueNotice(null)
     try {
       const response = await fetch("/api/scheduler/tick", { method: "POST" })
       const result = await response.json().catch(() => ({}))
@@ -1182,6 +1183,48 @@ export function useDashboard() {
         throw new Error(
           result.error || `Gagal menjalankan antrean (${response.status})`
         )
+      const items: Array<{
+        ok?: boolean
+        retrying?: boolean
+        claimed?: boolean
+        mode?: string
+      }> = Array.isArray(result.results) ? result.results : []
+      const processed = Number(result.processed ?? items.length) || 0
+      if (processed === 0) {
+        setQueueNotice(
+          "Tidak ada jadwal jatuh tempo saat ini. Draft dan jadwal mendatang tidak diproses; server tetap mengecek otomatis tiap 15 detik."
+        )
+      } else {
+        const okItems = items.filter((item) => item.ok)
+        const retryingCount = items.filter((item) => item.retrying).length
+        const failedCount = items.filter(
+          (item) => item.claimed !== false && !item.ok && !item.retrying
+        ).length
+        const skippedCount = items.filter((item) => item.claimed === false).length
+        const parts = [`${okItems.length} berhasil`]
+        if (retryingCount) parts.push(`${retryingCount} dijadwalkan ulang`)
+        if (failedCount) parts.push(`${failedCount} gagal`)
+        if (skippedCount) parts.push(`${skippedCount} dilewati`)
+        const liveOk = okItems.filter((item) => item.mode === "live").length
+        const webhookOk = okItems.filter((item) => item.mode === "webhook").length
+        const dryRunOk = okItems.filter((item) => item.mode === "dry_run").length
+        const modeParts: string[] = []
+        if (liveOk) modeParts.push(`${liveOk} live`)
+        if (webhookOk) modeParts.push(`${webhookOk} webhook`)
+        if (dryRunOk) modeParts.push(`${dryRunOk} simulasi lokal`)
+        const modeSummary = modeParts.length
+          ? modeParts.length === 1 && dryRunOk === okItems.length
+            ? " Mode: simulasi lokal (tidak ada postingan keluar)."
+            : modeParts.length === 1 && webhookOk === okItems.length
+              ? " Mode: webhook."
+              : modeParts.length === 1 && liveOk === okItems.length
+                ? " Mode: live (terkirim ke akun aktif)."
+                : ` Mode: ${modeParts.join(", ")}.`
+          : ""
+        setQueueNotice(
+          `${processed} jadwal jatuh tempo diproses: ${parts.join(", ")}.${modeSummary}`
+        )
+      }
       await refresh()
     } catch (reason) {
       setQueueError(
@@ -1228,7 +1271,58 @@ export function useDashboard() {
   }
 
   async function publishQueueTarget(targetId: string) {
-    if (!window.confirm("Proses target sekarang sesuai mode channel?")) return
+    const post = data?.posts.find((item) =>
+      item.targets.some((candidate) => candidate.id === targetId)
+    )
+    const target = post?.targets.find((item) => item.id === targetId)
+    const channel = data?.channels.find((item) => item.id === target?.channelId)
+    const liveEnabled = Boolean(data?.livePublishEnabled)
+    const effectiveMode = !liveEnabled
+      ? "dry_run"
+      : (channel?.effectiveMode ?? "dry_run")
+    const isLiveMisconfigured =
+      liveEnabled &&
+      channel?.connectionMode === "live" &&
+      effectiveMode === "dry_run"
+
+    if (channel && !channel.active) {
+      if (
+        !window.confirm(
+          "Channel target ini sedang nonaktif. Backend akan menolak proses ini sampai channel diaktifkan. Lanjutkan?"
+        )
+      )
+        return
+      await runQueueAction(targetId, "/publish-now", "POST")
+      return
+    }
+    if (post?.isDemo && liveEnabled && effectiveMode !== "dry_run") {
+      if (
+        !window.confirm(
+          "Konten contoh tidak boleh dikirim ke mode live atau webhook. Backend akan menolak proses ini. Tetap coba?"
+        )
+      )
+        return
+      await runQueueAction(targetId, "/publish-now", "POST")
+      return
+    }
+    if (effectiveMode === "blocked" || isLiveMisconfigured) {
+      const reason = channel?.effectiveReason || "Konfigurasi koneksi belum siap."
+      if (
+        !window.confirm(
+          `Target ini tidak bisa diproses (${reason}). Tetap kirim permintaan ke server?`
+        )
+      )
+        return
+      await runQueueAction(targetId, "/publish-now", "POST")
+      return
+    }
+    const confirmText =
+      effectiveMode === "live"
+        ? "Terbitkan target ini ke akun live sekarang?"
+        : effectiveMode === "webhook"
+          ? "Kirim payload target ini ke webhook channel sekarang?"
+          : "Jalankan simulasi lokal untuk target ini? Tidak ada postingan keluar."
+    if (!window.confirm(confirmText)) return
     await runQueueAction(targetId, "/publish-now", "POST")
   }
 

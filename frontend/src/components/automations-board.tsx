@@ -399,7 +399,7 @@ export function AutomationsBoard({
     <div className="space-y-6">
       {error && (
         <Card className="border-destructive">
-          <CardContent className="pt-6 text-sm text-destructive">
+          <CardContent className="text-sm text-destructive">
             {error}
           </CardContent>
         </Card>
@@ -407,9 +407,9 @@ export function AutomationsBoard({
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <p className="text-xs text-muted-foreground">Aturan Aktif</p>
-            <p className="mt-1 text-2xl font-semibold">
+            <p className="mt-1 text-2xl font-semibold tabular-nums">
               {status?.stats.rulesActive ?? 0}
               <span className="ml-1 text-sm font-normal text-muted-foreground">
                 / {status?.stats.rulesTotal ?? 0}
@@ -418,25 +418,25 @@ export function AutomationsBoard({
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <p className="text-xs text-muted-foreground">Balasan Komentar</p>
-            <p className="mt-1 text-2xl font-semibold">
+            <p className="mt-1 text-2xl font-semibold tabular-nums">
               {status?.stats.commentReplies ?? 0}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <p className="text-xs text-muted-foreground">DM / Private Reply</p>
-            <p className="mt-1 text-2xl font-semibold">
+            <p className="mt-1 text-2xl font-semibold tabular-nums">
               {status?.stats.dmSent ?? 0}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <p className="text-xs text-muted-foreground">Gagal</p>
-            <p className="mt-1 text-2xl font-semibold">
+            <p className="mt-1 text-2xl font-semibold tabular-nums">
               {status?.stats.failed ?? 0}
             </p>
           </CardContent>
@@ -465,6 +465,7 @@ export function AutomationsBoard({
             <Button
               variant="outline"
               size="sm"
+              title="Muat ulang status webhook, aturan, dan log auto-reply"
               onClick={refresh}
               disabled={loading}
             >
@@ -473,7 +474,7 @@ export function AutomationsBoard({
                   loading ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
                 }
               />
-              Muat Ulang
+              Muat Ulang Aturan
             </Button>
           </div>
         </CardHeader>

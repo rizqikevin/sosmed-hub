@@ -360,7 +360,7 @@ export function App() {
                         : view === "analytics"
                           ? "Ringkasan aktual dari database lokal dan log audit publikasi."
                           : view === "automations"
-                            ? "Balas komentar dan kirim Private Reply/DM otomatis untuk Instagram & Facebook."
+                            ? "Balas komentar dan kirim DM otomatis untuk IG & FB, serta balasan publik untuk Threads."
                             : view === "assistant"
                               ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
                               : "Muat paket Siap Upload ke Composer."}

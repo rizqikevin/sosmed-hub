@@ -41,6 +41,7 @@ function createAuth(env, request = fetch) {
     if (read && shortRedirect.test(path)) return true; // handler validates slug, active flag & safe URL
     if (req.method === 'POST' && path === '/api/telegram/webhook') return true; // handler validates Telegram secret token & chat allowlist
     if ((req.method === 'GET' || req.method === 'POST') && path === '/api/meta/webhook') return true; // handler validates Meta verify token / X-Hub-Signature-256
+    if ((req.method === 'GET' || req.method === 'POST') && path === '/api/threads/webhook') return true; // handler validates Threads verify token / X-Hub-Signature-256
     const now = Date.now();
     for (const [id, expiry] of sessions) if (expiry <= now) sessions.delete(id);
     const sid = digest(readCookie(req,SESSION));

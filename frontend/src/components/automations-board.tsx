@@ -59,6 +59,25 @@ const MATCH_LABELS: Record<AutomationMatchMode, string> = {
   starts_with: "Diawali",
 }
 
+const PLATFORM_LABELS: Record<AutomationPlatform, string> = {
+  all: "IG, FB & Threads",
+  ig_fb: "IG & FB",
+  instagram: "Instagram",
+  facebook: "Facebook Page",
+  threads: "Threads",
+}
+
+function platformAllowsChannel(
+  rulePlatform: AutomationPlatform,
+  channelPlatform: string
+) {
+  if (rulePlatform === "all") return true
+  if (rulePlatform === "ig_fb") {
+    return channelPlatform === "instagram" || channelPlatform === "facebook"
+  }
+  return rulePlatform === channelPlatform
+}
+
 function ruleToForm(rule: AutomationRule): AutomationRuleForm {
   return {
     id: rule.id,
@@ -114,13 +133,14 @@ export function AutomationsBoard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copiedThreads, setCopiedThreads] = useState(false)
 
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState<AutomationRuleForm>(EMPTY_FORM)
 
-  const [simPlatform, setSimPlatform] = useState<"instagram" | "facebook">(
-    "instagram"
-  )
+  const [simPlatform, setSimPlatform] = useState<
+    "instagram" | "facebook" | "threads"
+  >("instagram")
   const [simChannelId, setSimChannelId] = useState("")
   const [simMediaId, setSimMediaId] = useState("")
   const [simName, setSimName] = useState("budi")
@@ -129,7 +149,7 @@ export function AutomationsBoard({
   const [simResult, setSimResult] = useState<AutomationSimResult | null>(null)
 
   const [logPlatformFilter, setLogPlatformFilter] = useState<
-    "all" | "instagram" | "facebook"
+    "all" | "instagram" | "facebook" | "threads"
   >("all")
   const [logSourceFilter, setLogSourceFilter] = useState<
     "all" | "webhook" | "simulator"
@@ -138,10 +158,34 @@ export function AutomationsBoard({
   const eligibleChannels = useMemo(
     () =>
       channels.filter(
-        (c) => c.platform === "instagram" || c.platform === "facebook"
+        (c) =>
+          c.platform === "instagram" ||
+          c.platform === "facebook" ||
+          c.platform === "threads"
       ),
     [channels]
   )
+
+  const ruleChannelOptions = useMemo(
+    () =>
+      eligibleChannels.filter((c) =>
+        platformAllowsChannel(form.platform, c.platform)
+      ),
+    [eligibleChannels, form.platform]
+  )
+
+  const simChannelOptions = useMemo(
+    () => eligibleChannels.filter((c) => c.platform === simPlatform),
+    [eligibleChannels, simPlatform]
+  )
+
+  const longestReplyLineLen = useMemo(() => {
+    const lines = form.replyCommentText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+    return lines.reduce((max, l) => Math.max(max, l.length), 0)
+  }, [form.replyCommentText])
 
   const filteredLogs = useMemo(
     () =>
@@ -204,7 +248,18 @@ export function AutomationsBoard({
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
     } catch {
-      setError("Gagal menyalin URL webhook ke clipboard.")
+      setError("Gagal menyalin URL webhook Meta ke clipboard.")
+    }
+  }
+
+  async function handleCopyThreadsWebhook() {
+    const url = status?.threadsWebhookUrl ?? "/api/threads/webhook"
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedThreads(true)
+      setTimeout(() => setCopiedThreads(false), 1800)
+    } catch {
+      setError("Gagal menyalin URL webhook Threads ke clipboard.")
     }
   }
 
@@ -224,6 +279,7 @@ export function AutomationsBoard({
     e.preventDefault()
     setBusy(true)
     setError(null)
+    const isThreadsOnly = form.platform === "threads"
     try {
       await saveAutomationRule(
         {
@@ -234,9 +290,9 @@ export function AutomationsBoard({
           keywords: form.keywordsText,
           matchMode: form.matchMode,
           topLevelOnly: form.topLevelOnly,
-          replyCommentEnabled: form.replyCommentEnabled,
+          replyCommentEnabled: isThreadsOnly ? true : form.replyCommentEnabled,
           replyCommentText: form.replyCommentText,
-          dmEnabled: form.dmEnabled,
+          dmEnabled: isThreadsOnly ? false : form.dmEnabled,
           dmText: form.dmText,
           dmLinkUrl: form.dmLinkUrl,
           cooldownMinutes: Number(form.cooldownMinutes || 0),
@@ -366,11 +422,12 @@ export function AutomationsBoard({
           <div className="min-w-0">
             <CardTitle className="flex items-center gap-2 text-base">
               <Bot className="size-4 shrink-0" />
-              Status Webhook Meta ({status?.metaGraphVersion ?? "v27.0"})
+              Status Webhook Meta ({status?.metaGraphVersion ?? "v27.0"}) &amp;
+              Threads
             </CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
               Mode default mengikuti LIVE_PUBLISH_ENABLED dan status koneksi
-              channel.
+              channel. Threads hanya mendukung balasan publik (tanpa DM).
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -379,36 +436,6 @@ export function AutomationsBoard({
             >
               {status?.livePublishEnabled ? "Live Aktif" : "Simulasi Aman"}
             </Badge>
-            <Badge
-              variant={status?.verifyTokenConfigured ? "default" : "outline"}
-            >
-              Verify Token: {status?.verifyTokenConfigured ? "Siap" : "Belum"}
-            </Badge>
-            <Badge
-              variant={status?.appSecretConfigured ? "default" : "outline"}
-            >
-              App Secret: {status?.appSecretConfigured ? "Siap" : "Belum"}
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/50 px-3 py-2 text-xs">
-              {status?.webhookUrl ?? "/api/meta/webhook"}
-            </code>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleCopyWebhook}
-              disabled={!status}
-            >
-              {copied ? (
-                <Check className="size-4" />
-              ) : (
-                <Copy className="size-4" />
-              )}
-              {copied ? "Tersalin" : "Salin URL"}
-            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -421,9 +448,94 @@ export function AutomationsBoard({
               Muat Ulang
             </Button>
           </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium">Webhook Meta (IG &amp; FB)</span>
+              <div className="flex flex-wrap gap-1.5">
+                <Badge
+                  variant={
+                    status?.verifyTokenConfigured ? "default" : "outline"
+                  }
+                >
+                  Verify: {status?.verifyTokenConfigured ? "Siap" : "Belum"}
+                </Badge>
+                <Badge
+                  variant={status?.appSecretConfigured ? "default" : "outline"}
+                >
+                  App Secret: {status?.appSecretConfigured ? "Siap" : "Belum"}
+                </Badge>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/50 px-3 py-2 text-xs">
+                {status?.webhookUrl ?? "/api/meta/webhook"}
+              </code>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCopyWebhook}
+                disabled={!status}
+              >
+                {copied ? (
+                  <Check className="size-4" />
+                ) : (
+                  <Copy className="size-4" />
+                )}
+                {copied ? "Tersalin" : "Salin URL"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium">
+                Webhook Threads (publik saja, tanpa DM)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <Badge
+                  variant={
+                    status?.threadsVerifyTokenConfigured ? "default" : "outline"
+                  }
+                >
+                  Verify:{" "}
+                  {status?.threadsVerifyTokenConfigured ? "Siap" : "Belum"}
+                </Badge>
+                <Badge
+                  variant={
+                    status?.threadsAppSecretConfigured ? "default" : "outline"
+                  }
+                >
+                  App Secret:{" "}
+                  {status?.threadsAppSecretConfigured ? "Siap" : "Belum"}
+                </Badge>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/50 px-3 py-2 text-xs">
+                {status?.threadsWebhookUrl ?? "/api/threads/webhook"}
+              </code>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCopyThreadsWebhook}
+                disabled={!status}
+              >
+                {copiedThreads ? (
+                  <Check className="size-4" />
+                ) : (
+                  <Copy className="size-4" />
+                )}
+                {copiedThreads ? "Tersalin" : "Salin URL"}
+              </Button>
+            </div>
+          </div>
+
           <p className="text-xs text-muted-foreground">
-            Channel IG/FB mode live aktif: {status?.liveChannelsCount ?? 0} ·
-            Zona waktu log: {tzLabel}
+            Channel IG/FB live: {status?.liveChannelsCount ?? 0} · Channel
+            Threads live: {status?.threadsLiveChannelsCount ?? 0} · Zona waktu
+            log: {tzLabel}
           </p>
         </CardContent>
       </Card>
@@ -470,16 +582,39 @@ export function AutomationsBoard({
                   <select
                     className={FIELD_CLASS}
                     value={form.platform}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        platform: e.target.value as AutomationPlatform,
-                      }))
-                    }
+                    onChange={(e) => {
+                      const nextPlatform = e.target.value as AutomationPlatform
+                      setForm((f) => {
+                        const chOk =
+                          !f.channelId ||
+                          eligibleChannels.some(
+                            (c) =>
+                              c.id === f.channelId &&
+                              platformAllowsChannel(nextPlatform, c.platform)
+                          )
+                        return {
+                          ...f,
+                          platform: nextPlatform,
+                          channelId: chOk ? f.channelId : "",
+                          replyCommentEnabled:
+                            nextPlatform === "threads"
+                              ? true
+                              : f.replyCommentEnabled,
+                          dmEnabled:
+                            nextPlatform === "threads" ? false : f.dmEnabled,
+                        }
+                      })
+                    }}
                   >
-                    <option value="all">Semua (IG &amp; FB)</option>
+                    <option value="all">Semua (IG, FB &amp; Threads)</option>
+                    <option value="ig_fb">
+                      Instagram &amp; Facebook (komentar + DM)
+                    </option>
                     <option value="instagram">Instagram</option>
                     <option value="facebook">Facebook Page</option>
+                    <option value="threads">
+                      Threads (balasan publik saja)
+                    </option>
                   </select>
                 </label>
                 <label className="space-y-1.5 text-sm">
@@ -525,7 +660,7 @@ export function AutomationsBoard({
                     }
                   >
                     <option value="">Semua channel cocok</option>
-                    {eligibleChannels.map((ch) => (
+                    {ruleChannelOptions.map((ch) => (
                       <option key={ch.id} value={ch.id}>
                         {ch.name} ({ch.platform.toUpperCase()})
                       </option>
@@ -551,7 +686,12 @@ export function AutomationsBoard({
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input
                       type="checkbox"
-                      checked={form.replyCommentEnabled}
+                      checked={
+                        form.platform === "threads"
+                          ? true
+                          : form.replyCommentEnabled
+                      }
+                      disabled={form.platform === "threads"}
                       onChange={(e) =>
                         setForm((f) => ({
                           ...f,
@@ -564,7 +704,9 @@ export function AutomationsBoard({
                   <textarea
                     rows={3}
                     className={FIELD_CLASS}
-                    disabled={!form.replyCommentEnabled}
+                    disabled={
+                      form.platform !== "threads" && !form.replyCommentEnabled
+                    }
                     value={form.replyCommentText}
                     placeholder="Satu baris per variasi balasan acak..."
                     onChange={(e) =>
@@ -574,23 +716,44 @@ export function AutomationsBoard({
                       }))
                     }
                   />
+                  {(form.platform === "threads" || form.platform === "all") && (
+                    <p
+                      className={
+                        longestReplyLineLen > 500
+                          ? "text-xs text-destructive"
+                          : "text-xs text-muted-foreground"
+                      }
+                    >
+                      Batas balasan Threads: {longestReplyLineLen} / 500
+                      karakter pada baris terpanjang.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2 rounded-lg border p-3">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input
                       type="checkbox"
-                      checked={form.dmEnabled}
+                      checked={
+                        form.platform === "threads" ? false : form.dmEnabled
+                      }
+                      disabled={form.platform === "threads"}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, dmEnabled: e.target.checked }))
                       }
                     />
                     Kirim DM / Private Reply
                   </label>
+                  {form.platform === "threads" && (
+                    <p className="text-xs text-muted-foreground">
+                      Threads belum mendukung Auto-DM / Private Reply API.
+                      Aturan ini hanya membalas komentar publik.
+                    </p>
+                  )}
                   <textarea
                     rows={3}
                     className={FIELD_CLASS}
-                    disabled={!form.dmEnabled}
+                    disabled={form.platform === "threads" || !form.dmEnabled}
                     value={form.dmText}
                     placeholder="Pesan DM dengan {name}, {keyword}, {link}"
                     onChange={(e) =>
@@ -598,7 +761,7 @@ export function AutomationsBoard({
                     }
                   />
                   <Input
-                    disabled={!form.dmEnabled}
+                    disabled={form.platform === "threads" || !form.dmEnabled}
                     value={form.dmLinkUrl}
                     placeholder="https://... (opsional)"
                     onChange={(e) =>
@@ -695,7 +858,9 @@ export function AutomationsBoard({
                     {rule.name}
                   </CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {rule.platform.toUpperCase()} ·{" "}
+                    {PLATFORM_LABELS[rule.platform] ??
+                      rule.platform.toUpperCase()}{" "}
+                    ·{" "}
                     {MATCH_LABELS[rule.matchMode]} · Cooldown{" "}
                     {rule.cooldownMinutes}m · Hit {rule.hitCount}
                   </p>
@@ -723,7 +888,13 @@ export function AutomationsBoard({
                     <span className="font-medium text-foreground">
                       Kirim DM:
                     </span>{" "}
-                    {rule.dmEnabled ? "Aktif" : "Nonaktif"}
+                    {rule.platform === "threads"
+                      ? "Tidak didukung (Threads)"
+                      : rule.dmEnabled
+                        ? rule.platform === "all"
+                          ? "Aktif (IG/FB; skip di Threads)"
+                          : "Aktif"
+                        : "Nonaktif"}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
@@ -778,12 +949,25 @@ export function AutomationsBoard({
             <select
               className={FIELD_CLASS}
               value={simPlatform}
-              onChange={(e) =>
-                setSimPlatform(e.target.value as "instagram" | "facebook")
-              }
+              onChange={(e) => {
+                const next = e.target.value as
+                  | "instagram"
+                  | "facebook"
+                  | "threads"
+                setSimPlatform(next)
+                if (
+                  simChannelId &&
+                  !eligibleChannels.some(
+                    (c) => c.id === simChannelId && c.platform === next
+                  )
+                ) {
+                  setSimChannelId("")
+                }
+              }}
             >
               <option value="instagram">Instagram</option>
               <option value="facebook">Facebook Page</option>
+              <option value="threads">Threads (publik saja)</option>
             </select>
             <select
               className={FIELD_CLASS}
@@ -791,7 +975,7 @@ export function AutomationsBoard({
               onChange={(e) => setSimChannelId(e.target.value)}
             >
               <option value="">Channel otomatis</option>
-              {eligibleChannels.map((ch) => (
+              {simChannelOptions.map((ch) => (
                 <option key={ch.id} value={ch.id}>
                   {ch.name}
                 </option>
@@ -829,6 +1013,13 @@ export function AutomationsBoard({
               </Button>
             </div>
           </form>
+
+          {simPlatform === "threads" && (
+            <p className="text-xs text-muted-foreground">
+              Mode simulasi Threads hanya menguji balasan publik; Auto-DM akan
+              otomatis di-skip.
+            </p>
+          )}
 
           {simResult && (
             <div className="space-y-2 rounded-lg border bg-muted/50 p-3 text-sm">
@@ -879,13 +1070,18 @@ export function AutomationsBoard({
               value={logPlatformFilter}
               onChange={(e) =>
                 setLogPlatformFilter(
-                  e.target.value as "all" | "instagram" | "facebook"
+                  e.target.value as
+                    | "all"
+                    | "instagram"
+                    | "facebook"
+                    | "threads"
                 )
               }
             >
               <option value="all">Semua platform</option>
               <option value="instagram">Instagram</option>
               <option value="facebook">Facebook</option>
+              <option value="threads">Threads</option>
             </select>
             <select
               className="rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"

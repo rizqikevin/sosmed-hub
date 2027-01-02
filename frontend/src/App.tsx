@@ -25,6 +25,7 @@ import {
   navItems,
 } from "@/components/dashboard-boards"
 import { AppDialogs } from "@/components/app-dialogs"
+import { CarouselBoard } from "@/components/carousel-board"
 import { AssistantBoard } from "@/components/assistant-board"
 import { AutomationsBoard } from "@/components/automations-board"
 import { TemplatesBoard } from "@/components/templates-board"
@@ -374,7 +375,7 @@ export function App() {
                             ? "Auto-Reply & DM"
                             : view === "assistant"
                               ? "Asisten AI"
-                              : "Importer"}
+                              : view === "carousel" ? "Carousel AI" : "Importer"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {view === "calendar"
@@ -393,7 +394,9 @@ export function App() {
                             ? "Balas komentar dan kirim DM otomatis untuk IG & FB, serta balasan publik untuk Threads."
                             : view === "assistant"
                               ? "Diskusikan ide, siapkan draft, dan jalankan shortcut proyek dengan konfirmasi."
-                              : "Muat paket Siap Upload ke Composer."}
+                              : view === "carousel"
+                                ? "Riset, susun slide, dan tinjau sebelum menyimpan draft."
+                                : "Muat paket Siap Upload ke Composer."}
             </p>
             </div>
           </div>
@@ -477,7 +480,19 @@ export function App() {
               </CardContent>
             </Card>
           )}
-          {view === "automations" ? (
+          <CarouselBoard
+            active={view === "carousel"}
+            channels={data?.channels ?? []}
+            media={media}
+            onSaved={refresh}
+            onQueue={() => {
+              setQueueSearch("")
+              setQueueChannelFilter("all")
+              setQueueStatusFilter("draft")
+              setView("queue")
+            }}
+          />
+          {view === "carousel" ? null : view === "automations" ? (
             <AutomationsBoard
               channels={data?.channels ?? []}
               tzLabel={data?.tzLabel ?? "WIB"}

@@ -48,6 +48,7 @@ export type DashboardView =
   | "analytics"
   | "importer"
   | "assistant"
+  | "carousel"
   | "automations"
 
 export function useDashboard() {
@@ -368,6 +369,7 @@ export function useDashboard() {
     const firstSchedule = target.scheduledLocal
     setComposer({
       editingPostId: post.id,
+      isAiCarousel: post.sourceRef?.startsWith("carousel-ai:"),
       targetIds: Object.fromEntries(
         targets.map((item) => [item.channelId as string, item.id])
       ),
@@ -551,6 +553,8 @@ export function useDashboard() {
       return setComposerError("Pilih minimal satu channel.")
     if (action === "schedule" && !composer.scheduledLocal)
       return setComposerError("Isi waktu jadwal terlebih dahulu.")
+    if (action === "schedule" && composer.isAiCarousel &&
+        !window.confirm(`Jadwalkan carousel untuk ${composer.scheduledLocal} (${data?.tzLabel ?? "WIB"})?`)) return
     setComposerBusy(true)
     setComposerError(null)
     try {
@@ -1193,6 +1197,9 @@ export function useDashboard() {
     path: string,
     method: "POST" | "DELETE"
   ) {
+    if (path === "/next-slot" && data?.posts.some(post =>
+      post.sourceRef?.startsWith("carousel-ai:") && post.targets.some(target => target.id === targetId)
+    ) && !window.confirm("Jadwalkan carousel pada slot berikutnya?")) return
     setQueueBusyTargetId(targetId)
     setQueueError(null)
     try {

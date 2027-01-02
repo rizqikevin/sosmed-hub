@@ -16,7 +16,7 @@ import type {
 
 type HttpError = Error & { status?: number }
 
-async function throwResponseError(
+export async function throwResponseError(
   response: Response,
   fallback: string
 ): Promise<never> {

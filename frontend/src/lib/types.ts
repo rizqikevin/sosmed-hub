@@ -59,6 +59,7 @@ export type Post = {
   id: string
   title: string
   globalCaption: string
+  sourceRef?: string
   media?: MediaAsset[]
   firstComment?: string
   pillar?: string
@@ -261,6 +262,7 @@ export type ComposerOverride = {
 
 export type ComposerForm = {
   editingPostId: string | null
+  isAiCarousel?: boolean
   targetIds: Record<string, string>
   title: string
   pillar: string

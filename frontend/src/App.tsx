@@ -1,12 +1,12 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Image,
+  FolderInput,
+  LogOut,
   Menu,
   Moon,
-  Play,
   Plus,
   RefreshCw,
   Sun,
@@ -149,10 +149,111 @@ export function App() {
   const themeToggleLabel =
     resolvedTheme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
 
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileNavOpen(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [mobileNavOpen])
+
+  const renderSidebarNav = (label: string, closeOnSelect = false) => (
+    <nav
+      className="mt-6 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto pr-1"
+      aria-label={label}
+    >
+      {navItems.map(({ view: target, label: itemLabel, icon: Icon }) => (
+        <Button
+          key={target}
+          variant={view === target ? "secondary" : "ghost"}
+          aria-current={view === target ? "page" : undefined}
+          className="justify-start gap-3"
+          onClick={() => {
+            setView(target)
+            if (closeOnSelect) setMobileNavOpen(false)
+            if (target === "accounts") void loadMetaAccounts()
+          }}
+        >
+          <Icon className="size-4" />
+          <span className="truncate">{itemLabel}</span>
+          {target === "queue" && (
+            <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+              {scheduledCount}
+            </span>
+          )}
+        </Button>
+      ))}
+    </nav>
+  )
+
+  const sidebarFooter = (
+    <div className="mt-auto shrink-0 space-y-3 border-t pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <Badge
+          variant={data?.livePublishEnabled ? "destructive" : "secondary"}
+        >
+          {data?.livePublishEnabled ? "Live aktif" : "Simulasi Aman"}
+        </Badge>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={themeToggleLabel}
+          title={themeToggleLabel}
+          onClick={toggleTheme}
+        >
+          {resolvedTheme === "dark" ? (
+            <Sun className="size-4" />
+          ) : (
+            <Moon className="size-4" />
+          )}
+        </Button>
+      </div>
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          title="Ekspor kalender ke CSV"
+          aria-label="Ekspor kalender CSV"
+          onClick={() => {
+            window.location.href = "/api/export?format=csv"
+          }}
+        >
+          CSV
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          title="Ekspor backup workspace ke JSON"
+          aria-label="Ekspor backup JSON"
+          onClick={() => {
+            window.location.href = "/api/export?format=json"
+          }}
+        >
+          JSON
+        </Button>
+      </div>
+      <form method="post" action="/auth/logout">
+        <Button
+          type="submit"
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start gap-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          aria-label="Keluar dari akun SosmedHub"
+        >
+          <LogOut className="size-4" />
+          Keluar
+        </Button>
+      </form>
+    </div>
+  )
+
   return (
     <div className="min-h-svh bg-background text-foreground">
       <aside className="fixed inset-y-0 left-0 hidden w-64 border-r bg-sidebar p-5 lg:flex lg:flex-col">
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <div className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
             <CalendarDays className="size-5" />
           </div>
@@ -163,75 +264,8 @@ export function App() {
             </p>
           </div>
         </div>
-        <Button
-          className="mt-7 w-full justify-start gap-2"
-          onClick={openComposer}
-        >
-          <Plus className="size-4" />
-          Buat Postingan
-        </Button>
-        <nav className="mt-6 grid gap-1" aria-label="Navigasi utama">
-          {navItems.map(({ view: target, label, icon: Icon }) => (
-            <Button
-              key={target}
-              variant={view === target ? "secondary" : "ghost"}
-              aria-current={view === target ? "page" : undefined}
-              className="justify-start gap-3"
-              onClick={() => {
-                setView(target)
-                if (target === "accounts") void loadMetaAccounts()
-              }}
-            >
-              <Icon className="size-4" />
-              {label}
-              {target === "queue" && (
-                <span className="ml-auto text-xs">{scheduledCount}</span>
-              )}
-            </Button>
-          ))}
-        </nav>
-        <div className="mt-auto space-y-3 border-t pt-4">
-          <Badge
-            variant={data?.livePublishEnabled ? "destructive" : "secondary"}
-          >
-            {data?.livePublishEnabled ? "Live aktif" : "Simulasi Aman"}
-          </Badge>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => {
-                window.location.href = "/api/export?format=csv"
-              }}
-            >
-              CSV
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => {
-                window.location.href = "/api/export?format=json"
-              }}
-            >
-              JSON
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={themeToggleLabel}
-              title={themeToggleLabel}
-              onClick={toggleTheme}
-            >
-              {resolvedTheme === "dark" ? (
-                <Sun className="size-4" />
-              ) : (
-                <Moon className="size-4" />
-              )}
-            </Button>
-          </div>
-        </div>
+        {renderSidebarNav("Navigasi utama")}
+        {sidebarFooter}
       </aside>
 
       {mobileNavOpen && (
@@ -246,7 +280,7 @@ export function App() {
             onClick={() => setMobileNavOpen(false)}
           />
           <aside className="fixed inset-y-0 left-0 flex w-72 max-w-[82vw] flex-col border-r bg-sidebar p-5 shadow-xl">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
                   <CalendarDays className="size-5" />
@@ -267,79 +301,8 @@ export function App() {
                 <X className="size-5" />
               </Button>
             </div>
-            <Button
-              className="mt-7 w-full justify-start gap-2"
-              onClick={() => {
-                setMobileNavOpen(false)
-                openComposer()
-              }}
-            >
-              <Plus className="size-4" />
-              Buat Postingan
-            </Button>
-            <nav className="mt-6 grid gap-1" aria-label="Navigasi mobile">
-              {navItems.map(({ view: target, label, icon: Icon }) => (
-                <Button
-                  key={target}
-                  variant={view === target ? "secondary" : "ghost"}
-                  aria-current={view === target ? "page" : undefined}
-                  className="justify-start gap-3"
-                  onClick={() => {
-                    setView(target)
-                    setMobileNavOpen(false)
-                    if (target === "accounts") void loadMetaAccounts()
-                  }}
-                >
-                  <Icon className="size-4" />
-                  {label}
-                  {target === "queue" && (
-                    <span className="ml-auto text-xs">{scheduledCount}</span>
-                  )}
-                </Button>
-              ))}
-            </nav>
-            <div className="mt-auto space-y-3 border-t pt-4">
-              <Badge
-                variant={data?.livePublishEnabled ? "destructive" : "secondary"}
-              >
-                {data?.livePublishEnabled ? "Live aktif" : "Simulasi Aman"}
-              </Badge>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => {
-                    window.location.href = "/api/export?format=csv"
-                  }}
-                >
-                  CSV
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => {
-                    window.location.href = "/api/export?format=json"
-                  }}
-                >
-                  JSON
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={themeToggleLabel}
-                  title={themeToggleLabel}
-                  onClick={toggleTheme}
-                >
-                  {resolvedTheme === "dark" ? (
-                    <Sun className="size-4" />
-                  ) : (
-                    <Moon className="size-4" />
-                  )}
-                </Button>
-              </div>
-            </div>
+            {renderSidebarNav("Navigasi mobile", true)}
+            {sidebarFooter}
           </aside>
         </div>
       )}
@@ -401,34 +364,32 @@ export function App() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={refresh} disabled={loading}>
+            <Button
+              variant="outline"
+              onClick={refresh}
+              disabled={loading}
+              title="Muat ulang data workspace"
+            >
               <RefreshCw
                 className={
-                  loading ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
+                  loading
+                    ? "size-4 animate-spin motion-reduce:animate-none"
+                    : "size-4"
                 }
               />
               Refresh
             </Button>
             <Button
-              variant="outline"
+              variant={view === "importer" ? "secondary" : "outline"}
+              aria-current={view === "importer" ? "page" : undefined}
               onClick={() => {
                 setView("importer")
                 void scanImporter()
               }}
               disabled={importBusy}
             >
-              <Image className="size-4" />
+              <FolderInput className="size-4" />
               Impor Siap Upload
-            </Button>
-            <Button
-              variant="outline"
-              onClick={runSchedulerTick}
-              disabled={queueBusyTargetId === "scheduler"}
-            >
-              <Play className="size-4" />
-              {queueBusyTargetId === "scheduler"
-                ? "Menjalankan…"
-                : "Jalankan Antrean"}
             </Button>
             <Button onClick={openComposer}>
               <Plus className="size-4" />
@@ -440,42 +401,42 @@ export function App() {
         <div className="space-y-6 p-5 lg:p-8">
           {error && (
             <Card className="border-destructive">
-              <CardContent className="pt-6 text-destructive">
+              <CardContent className="text-destructive">
                 {error}
               </CardContent>
             </Card>
           )}
           {queueError && view === "queue" && (
             <Card className="border-destructive">
-              <CardContent className="pt-6 text-destructive">
+              <CardContent className="text-destructive">
                 {queueError}
               </CardContent>
             </Card>
           )}
           {queueNotice && view === "queue" && (
             <Card className="border-border bg-muted/40">
-              <CardContent className="pt-6 text-sm text-foreground" role="status">
+              <CardContent className="text-sm text-foreground" role="status">
                 {queueNotice}
               </CardContent>
             </Card>
           )}
           {mediaError && view === "media" && (
             <Card className="border-destructive">
-              <CardContent className="pt-6 text-destructive">
+              <CardContent className="text-destructive">
                 {mediaError}
               </CardContent>
             </Card>
           )}
           {accountError && view === "accounts" && (
             <Card className="border-destructive">
-              <CardContent className="pt-6 text-destructive">
+              <CardContent className="text-destructive">
                 {accountError}
               </CardContent>
             </Card>
           )}
           {importError && view === "importer" && (
             <Card className="border-destructive">
-              <CardContent className="pt-6 text-destructive">
+              <CardContent className="text-destructive">
                 {importError}
               </CardContent>
             </Card>
@@ -520,11 +481,11 @@ export function App() {
               syncNotice={metricsSyncNotice}
               syncError={metricsSyncError}
               onSyncAll={syncAllMetrics}
-              onRefresh={refresh}
             />
           ) : view === "accounts" ? (
             <AccountsBoard
               channels={data?.channels ?? []}
+              livePublishEnabled={Boolean(data?.livePublishEnabled)}
               meta={data?.meta ?? {}}
               runtime={data?.runtime}
               metaAccounts={metaAccounts}
@@ -568,6 +529,8 @@ export function App() {
             <QueueBoard
               entries={queueEntries}
               channels={activeChannels}
+              allChannels={data?.channels ?? []}
+              livePublishEnabled={Boolean(data?.livePublishEnabled)}
               tzOffsetMinutes={data?.tzOffsetMinutes ?? 420}
               tzLabel={data?.tzLabel ?? "WIB"}
               search={queueSearch}
@@ -578,7 +541,7 @@ export function App() {
               onSearch={setQueueSearch}
               onChannelFilter={setQueueChannelFilter}
               onStatusFilter={setQueueStatusFilter}
-              onNew={openComposer}
+              onRunScheduler={runSchedulerTick}
               onEdit={openComposerForPost}
               onNextSlot={(targetId) =>
                 runQueueAction(targetId, "/next-slot", "POST")
@@ -665,8 +628,11 @@ export function App() {
                   })}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Tarik jadwal ke tanggal lain untuk reschedule; klik event
-                  untuk edit detail.
+                  Tarik jadwal ke tanggal lain untuk reschedule di desktop; klik
+                  event untuk edit detail.{" "}
+                  <span className="md:hidden">
+                    Geser kalender ke samping untuk melihat hari lainnya.
+                  </span>
                 </p>
                 {rescheduleError && (
                   <p

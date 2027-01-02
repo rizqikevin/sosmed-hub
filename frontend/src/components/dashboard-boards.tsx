@@ -8,6 +8,7 @@ import {
   Images,
   Layers3,
   MessageSquare,
+  Play,
   Plus,
   Radio,
   RefreshCw,
@@ -68,7 +69,7 @@ export function ImporterBoard({
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="font-medium">Folder Siap Upload</p>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -144,7 +145,6 @@ export function AnalyticsBoard({
   syncNotice,
   syncError,
   onSyncAll,
-  onRefresh,
 }: {
   analytics: Analytics | null
   logs: AuditLog[]
@@ -153,7 +153,6 @@ export function AnalyticsBoard({
   syncNotice: string | null
   syncError: string | null
   onSyncAll: () => void
-  onRefresh: () => void
 }) {
   const summary = analytics ?? {
     byStatus: {},
@@ -166,16 +165,16 @@ export function AnalyticsBoard({
   const number = (value: number) => value.toLocaleString("id-ID")
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          Gunakan Refresh di atas untuk memuat ulang data lokal, atau sinkronkan
+          tayangan &amp; interaksi terbaru dari Meta Insights.
+        </p>
         <Button variant="outline" onClick={onSyncAll} disabled={syncBusy}>
           <RefreshCw
             className={`size-4 ${syncBusy ? "animate-spin motion-reduce:animate-none" : ""}`}
           />
           {syncBusy ? "Menyinkronkan…" : "Sync Semua Metrik"}
-        </Button>
-        <Button variant="outline" onClick={onRefresh}>
-          <RefreshCw className="size-4" />
-          Segarkan Analitik
         </Button>
       </div>
       {syncNotice && (
@@ -389,7 +388,7 @@ export function MetricCard({
 }) {
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent>
         <p className="text-xs font-medium text-muted-foreground">
           {label}
         </p>
@@ -404,6 +403,7 @@ export function MetricCard({
 
 export function AccountsBoard({
   channels,
+  livePublishEnabled,
   meta,
   runtime,
   metaAccounts,
@@ -418,6 +418,7 @@ export function AccountsBoard({
   onDeleteSlot,
 }: {
   channels: Channel[]
+  livePublishEnabled: boolean
   meta: Record<string, { ready: boolean; callback: string }>
   runtime?: {
     metaGraphVersion?: string
@@ -486,7 +487,7 @@ export function AccountsBoard({
                   onClick={onRefreshMeta}
                   disabled={busy}
                 >
-                  Refresh
+                  Muat Ulang Akun Meta
                 </Button>
               </div>
               <div className="mt-3 grid gap-2">
@@ -532,9 +533,17 @@ export function AccountsBoard({
         </Button>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {channels.map((channel) => (
+        {channels.map((channel) => {
+          const isLiveMisconfigured =
+            livePublishEnabled &&
+            channel.connectionMode === "live" &&
+            channel.effectiveMode === "dry_run"
+          const displayMode = isLiveMisconfigured
+            ? "blocked"
+            : channel.effectiveMode
+          return (
           <Card key={channel.id}>
-            <CardHeader className="flex-row items-start justify-between space-y-0">
+            <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
               <div>
                 <CardTitle className="text-base">{channel.name}</CardTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -544,12 +553,22 @@ export function AccountsBoard({
               </div>
               <Badge
                 variant={
-                  channel.effectiveMode === "dry_run" ? "secondary" : "default"
+                  displayMode === "blocked"
+                    ? "destructive"
+                    : displayMode === "dry_run"
+                      ? "secondary"
+                      : "default"
                 }
               >
-                {channel.effectiveMode === "dry_run"
+                {displayMode === "dry_run"
                   ? "Simulasi Aman"
-                  : channel.effectiveMode.toUpperCase()}
+                  : displayMode === "live"
+                    ? "Live"
+                    : displayMode === "webhook"
+                      ? "Webhook"
+                      : displayMode === "blocked"
+                        ? "Terblokir"
+                        : displayMode}
               </Badge>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -614,7 +633,7 @@ export function AccountsBoard({
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                 <div className="flex gap-1">
                   <Button
                     size="sm"
@@ -658,7 +677,8 @@ export function AccountsBoard({
               </div>
             </CardContent>
           </Card>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
@@ -694,7 +714,7 @@ export function MediaBoard({
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="flex flex-wrap items-center gap-3 pt-6">
+        <CardContent className="flex flex-wrap items-center gap-3">
           <Input
             className="max-w-sm"
             type="search"
@@ -812,6 +832,8 @@ export function MediaBoard({
 export function QueueBoard({
   entries,
   channels,
+  allChannels,
+  livePublishEnabled,
   tzOffsetMinutes,
   tzLabel,
   search,
@@ -822,7 +844,7 @@ export function QueueBoard({
   onSearch,
   onChannelFilter,
   onStatusFilter,
-  onNew,
+  onRunScheduler,
   onEdit,
   onNextSlot,
   onRetry,
@@ -833,6 +855,8 @@ export function QueueBoard({
 }: {
   entries: Array<{ post: Post; target: Target; status: QueueStatus }>
   channels: Channel[]
+  allChannels: Channel[]
+  livePublishEnabled: boolean
   tzOffsetMinutes: number
   tzLabel: string
   search: string
@@ -843,7 +867,7 @@ export function QueueBoard({
   onSearch: (value: string) => void
   onChannelFilter: (value: string) => void
   onStatusFilter: (value: QueueStatus | "all") => void
-  onNew: () => void
+  onRunScheduler: () => void
   onEdit: (post: Post, target: Target) => void
   onNextSlot: (targetId: string) => void
   onRetry: (targetId: string) => void
@@ -860,20 +884,152 @@ export function QueueBoard({
   ]
   const columnEntries = (status: QueueStatus) =>
     entries.filter((entry) => entry.status === status)
+  const channelMap = new Map(allChannels.map((channel) => [channel.id, channel]))
+  const schedulerBusy = busyTargetId === "scheduler"
+  const activeChannelModes = allChannels.reduce(
+    (acc, channel) => {
+      if (!channel.active) return acc
+      if (!livePublishEnabled) {
+        acc.dryRun += 1
+        return acc
+      }
+      if (channel.effectiveMode === "live") acc.live += 1
+      else if (channel.effectiveMode === "webhook") acc.webhook += 1
+      else if (
+        channel.effectiveMode === "blocked" ||
+        channel.connectionMode === "live"
+      )
+        acc.blocked += 1
+      else acc.dryRun += 1
+      return acc
+    },
+    { live: 0, webhook: 0, dryRun: 0, blocked: 0 }
+  )
+  const modeSummaryParts: string[] = []
+  if (activeChannelModes.live)
+    modeSummaryParts.push(`${activeChannelModes.live} live`)
+  if (activeChannelModes.webhook)
+    modeSummaryParts.push(`${activeChannelModes.webhook} webhook`)
+  if (activeChannelModes.dryRun)
+    modeSummaryParts.push(`${activeChannelModes.dryRun} simulasi`)
+  if (activeChannelModes.blocked)
+    modeSummaryParts.push(`${activeChannelModes.blocked} terblokir`)
+  const hasExternalMode =
+    livePublishEnabled &&
+    (activeChannelModes.live > 0 || activeChannelModes.webhook > 0)
+  const getTargetAction = (post: Post, target: Target) => {
+    const channel = target.channelId ? channelMap.get(target.channelId) : undefined
+    if (channel && !channel.active) {
+      return {
+        label: "Nonaktif",
+        title: "Channel sedang nonaktif; backend menolak proses ini",
+      }
+    }
+    const effectiveMode = !livePublishEnabled
+      ? "dry_run"
+      : (channel?.effectiveMode ?? "dry_run")
+    if (post.isDemo && livePublishEnabled && effectiveMode !== "dry_run") {
+      return {
+        label: "Ditolak (Contoh)",
+        title: "Konten contoh tidak boleh dikirim ke mode live atau webhook",
+      }
+    }
+    if (
+      effectiveMode === "blocked" ||
+      (livePublishEnabled &&
+        channel?.connectionMode === "live" &&
+        effectiveMode === "dry_run")
+    ) {
+      return {
+        label: "Terblokir",
+        title: channel?.effectiveReason || "Konfigurasi koneksi channel belum siap",
+      }
+    }
+    if (effectiveMode === "live") {
+      return {
+        label: "Terbitkan",
+        title: "Terbitkan target ini ke akun live sekarang",
+      }
+    }
+    if (effectiveMode === "webhook") {
+      return {
+        label: "Kirim Webhook",
+        title: "Kirim payload target ini ke webhook channel sekarang",
+      }
+    }
+    return {
+      label: "Simulasi",
+      title: "Jalankan simulasi lokal tanpa mengirim postingan keluar",
+    }
+  }
 
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="flex flex-wrap items-center gap-3 pt-6">
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium text-foreground">
+                Pengecekan Antrean Jatuh Tempo
+              </p>
+              <Badge
+                variant={
+                  !livePublishEnabled
+                    ? "secondary"
+                    : activeChannelModes.live > 0
+                      ? "destructive"
+                      : "outline"
+                }
+              >
+                {!livePublishEnabled
+                  ? "Simulasi Aman"
+                  : activeChannelModes.live > 0
+                    ? "Live aktif"
+                    : activeChannelModes.webhook > 0
+                      ? "Webhook aktif"
+                      : "Mode aman"}
+              </Badge>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Memproses target{" "}
+              <span className="font-medium text-foreground">Terjadwal</span>{" "}
+              yang sudah jatuh tempo (maks. 25 per cek; draft, gagal, dan jadwal
+              mendatang dilewati). Server mengecek otomatis setiap 15 detik.{" "}
+              {livePublishEnabled
+                ? `Channel aktif saat ini: ${modeSummaryParts.length ? modeSummaryParts.join(", ") : "belum ada"}. Konten contoh ditolak pada mode live/webhook, dan channel terblokir/nonaktif akan ditandai gagal.`
+                : "Saat ini mode Simulasi Aman aktif: tidak ada postingan keluar."}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            className={
+              activeChannelModes.live > 0 && livePublishEnabled
+                ? "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                : hasExternalMode
+                  ? "border-warning/50 text-foreground hover:bg-warning/10"
+                  : undefined
+            }
+            onClick={onRunScheduler}
+            disabled={schedulerBusy}
+          >
+            <Play className="size-4" />
+            {schedulerBusy ? "Menjalankan…" : "Jalankan Antrean"}
+          </Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-3">
           <Input
-            className="max-w-sm"
+            className="w-full sm:max-w-sm"
             type="search"
+            aria-label="Cari postingan di antrean"
             placeholder="Cari judul, caption, pilar..."
             value={search}
             onChange={(event) => onSearch(event.target.value)}
           />
           <select
             className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label="Filter channel"
             value={channelFilter}
             onChange={(event) => onChannelFilter(event.target.value)}
           >
@@ -886,6 +1042,7 @@ export function QueueBoard({
           </select>
           <select
             className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label="Filter status"
             value={statusFilter}
             onChange={(event) =>
               onStatusFilter(event.target.value as QueueStatus | "all")
@@ -898,10 +1055,6 @@ export function QueueBoard({
               </option>
             ))}
           </select>
-          <Button className="ml-auto" onClick={onNew}>
-            <Plus className="size-4" />
-            Buat Postingan
-          </Button>
         </CardContent>
       </Card>
       <div className="grid gap-4 xl:grid-cols-4">
@@ -909,9 +1062,11 @@ export function QueueBoard({
           const items = columnEntries(column.key)
           return (
             <Card key={column.key} className="min-h-48">
-              <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
                 <CardTitle className="text-sm">{column.label}</CardTitle>
-                <Badge variant="secondary">{items.length}</Badge>
+                <Badge variant="secondary" className="tabular-nums">
+                  {items.length}
+                </Badge>
               </CardHeader>
               <CardContent className="grid gap-3">
                 {items.length === 0 && (
@@ -924,6 +1079,7 @@ export function QueueBoard({
                   const isSyncing = syncTargetId === target.id
                   const canSync = canSyncMetaTarget(target)
                   const autoSynced = isAutoSyncedNote(target.metrics?.notes)
+                  const targetAction = getTargetAction(post, target)
                   const syncedAt = formatIsoLocal(
                     target.metrics?.recordedAt,
                     tzOffsetMinutes,
@@ -932,33 +1088,24 @@ export function QueueBoard({
                   return (
                     <article key={target.id} className="rounded-lg border p-3">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="text-xs font-semibold">
                             {target.channelName ??
                               target.platformLabel ??
                               target.platform}
                           </p>
-                          <p className="mt-1 font-medium">
+                          <p className="mt-1 font-medium break-words">
                             {post.title || "Tanpa judul"}
                           </p>
                         </div>
-                        <div className="flex flex-col items-end gap-1">
-                          <Badge
-                            variant={
-                              column.key === "failed" ? "destructive" : "outline"
-                            }
-                          >
-                            {column.label}
+                        {(target.postFormat === "carousel" ||
+                          target.postFormat === "stories") && (
+                          <Badge variant="secondary" className="shrink-0 text-[10px]">
+                            {target.postFormat === "carousel"
+                              ? `Carousel${(post.media?.length ?? 0) > 0 ? ` (${post.media?.length})` : ""}`
+                              : "Stories"}
                           </Badge>
-                          {(target.postFormat === "carousel" ||
-                            target.postFormat === "stories") && (
-                            <Badge variant="secondary" className="text-[10px]">
-                              {target.postFormat === "carousel"
-                                ? `Carousel${(post.media?.length ?? 0) > 0 ? ` (${post.media?.length})` : ""}`
-                                : "Stories"}
-                            </Badge>
-                          )}
-                        </div>
+                        )}
                       </div>
                       <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">
                         {target.effectiveCaption ||
@@ -986,7 +1133,7 @@ export function QueueBoard({
                           {target.lastError}
                         </p>
                       )}
-                      <div className="mt-3 flex flex-wrap gap-1.5">
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-2.5">
                         <Button
                           size="sm"
                           variant="ghost"
@@ -999,6 +1146,7 @@ export function QueueBoard({
                           <Button
                             size="sm"
                             variant="ghost"
+                            title="Jadwalkan ke slot kosong berikutnya"
                             onClick={() => onNextSlot(target.id)}
                             disabled={busy}
                           >
@@ -1018,10 +1166,11 @@ export function QueueBoard({
                           <Button
                             size="sm"
                             variant="outline"
+                            title={targetAction.title}
                             onClick={() => onPublish(target.id)}
                             disabled={busy}
                           >
-                            {busy ? "Memproses…" : "Dry-Run"}
+                            {busy ? "Memproses…" : targetAction.label}
                           </Button>
                         )}
                         {column.key === "published" && canSync && (
@@ -1050,7 +1199,7 @@ export function QueueBoard({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="text-destructive hover:text-destructive"
+                          className="ml-auto text-destructive hover:text-destructive"
                           onClick={() => onDelete(target.id)}
                           disabled={busy}
                         >
@@ -1129,11 +1278,10 @@ export function CalendarGrid({
               >
                 <div className="mb-2 flex items-center justify-between">
                   <span
-                    className={`font-mono text-xs ${cell.dateKey === todayKey ? "rounded-full bg-primary px-2 py-0.5 text-primary-foreground" : ""}`}
+                    className={`font-mono text-xs tabular-nums ${cell.dateKey === todayKey ? "rounded-full bg-primary px-2 py-0.5 text-primary-foreground" : ""}`}
                   >
                     {cell.day}
                   </span>
-                  <Plus className="size-3 text-muted-foreground" />
                 </div>
                 <div className="grid gap-1.5">
                   {events.map(({ post, target, scheduled }) => {

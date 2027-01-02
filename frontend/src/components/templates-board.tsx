@@ -434,6 +434,7 @@ export function TemplatesBoard({
           variant="outline"
           size="sm"
           disabled={busy}
+          title="Muat ulang daftar template dan short link"
           onClick={() => void onRefresh()}
         >
           <RefreshCw
@@ -441,13 +442,13 @@ export function TemplatesBoard({
               busy ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
             }
           />
-          Muat Ulang
+          Muat Ulang Daftar
         </Button>
       </div>
 
       {error && (
         <Card className="border-destructive">
-          <CardContent className="pt-5 text-sm text-destructive" role="alert">
+          <CardContent className="text-sm text-destructive" role="alert">
             {error}
           </CardContent>
         </Card>
@@ -457,17 +458,17 @@ export function TemplatesBoard({
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <p className="text-xs text-muted-foreground">Total Template</p>
-                <p className="mt-1 text-2xl font-semibold">
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {templates.length}
                 </p>
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <p className="text-xs text-muted-foreground">Niche Aktif</p>
-                <p className="mt-1 text-2xl font-semibold">
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {
                     new Set(
                       templates.map((t) => t.niche.toLowerCase()).filter(Boolean)
@@ -477,15 +478,17 @@ export function TemplatesBoard({
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <p className="text-xs text-muted-foreground">Total Pemakaian</p>
-                <p className="mt-1 text-2xl font-semibold">{totalUses}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
+                  {totalUses}
+                </p>
               </CardContent>
             </Card>
           </div>
 
           <Card>
-            <CardContent className="flex flex-wrap items-center gap-3 pt-6">
+            <CardContent className="flex flex-wrap items-center gap-3">
               <Input
                 className="min-w-0 flex-1 sm:max-w-xs"
                 type="search"
@@ -782,7 +785,7 @@ export function TemplatesBoard({
         <div className="space-y-4">
           {!publicBaseUrlConfigured && (
             <Card className="border-warning/40 bg-warning/5">
-              <CardContent className="pt-5 text-xs text-foreground">
+              <CardContent className="text-xs text-foreground">
                 <span className="font-medium">Info domain publik:</span>{" "}
                 <code>PUBLIC_BASE_URL</code> HTTPS belum dikonfigurasi di{" "}
                 <code>.env</code>, sehingga short link ditampilkan sebagai path
@@ -794,7 +797,7 @@ export function TemplatesBoard({
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <p className="text-xs text-muted-foreground">Total Link</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {links.length}
@@ -802,7 +805,7 @@ export function TemplatesBoard({
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <p className="text-xs text-muted-foreground">Link Aktif</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {activeLinksCount}
@@ -810,7 +813,7 @@ export function TemplatesBoard({
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <p className="text-xs text-muted-foreground">Total Klik</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {totalClicks}
@@ -820,7 +823,7 @@ export function TemplatesBoard({
           </div>
 
           <Card>
-            <CardContent className="flex flex-wrap items-center gap-3 pt-6">
+            <CardContent className="flex flex-wrap items-center gap-3">
               <Input
                 className="min-w-0 flex-1 sm:max-w-xs"
                 type="search"
@@ -1055,7 +1058,7 @@ export function TemplatesBoard({
             <div className="grid gap-4">
               {filteredLinks.map((item) => (
                 <Card key={item.id}>
-                  <CardContent className="space-y-3 pt-5">
+                  <CardContent className="space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">

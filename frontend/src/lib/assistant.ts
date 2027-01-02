@@ -53,7 +53,7 @@ export const EXAMPLE_PROMPTS = [
 
 export const SHORTCUT_PROMPTS = [
   {
-    label: "Jalankan antrean",
+    label: "Tinjau antrean jatuh tempo",
     prompt: "Jalankan antrean jadwal yang sudah jatuh tempo sekarang.",
   },
   {
